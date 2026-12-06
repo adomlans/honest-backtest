@@ -2,6 +2,10 @@
 
 这不是一个找 alpha 的项目。唯一成功标准：**一个懂行的人读完 repo 能说"该处理的偏差他都处理了，处理不了的他都写明了"。**
 
+> **当前状态：`<v1.0`** —— 真实数据侧判据未达成。逐条状态见 `reports/STATUS.md`，那一页由 `run_all.py` 产出、人不许手填，所以它现在写着 FAIL 就是真 FAIL。
+>
+> **体检档案现在是全的**：全量 `pytest` 165 条，本机 164 passed / 1 skipped / 0 failed。第 3 轮曾被一次 `--only` 操作把档案覆盖成 4 个端点、留下一条设计内的红；第 4 轮全量重测后它自己变绿了 —— 手改那个 JSON 让它变绿 = 造假（事故全过程在 `KNOWN_BUGS.md` G 节）。
+
 ## 硬验收判据（全部满足才算 v1.0，缺一条不算完成）
 1. KF 对齐：用 Ken French 数据自建 MOM/HML/SMB 月度组合，与 KF 官方因子序列相关系数 >0.999、月均差 <5bp。不过此关，后续一切结论无效。
 2. 前视注入测试被抓到：`tests/test_lookahead.py` 含 prefix-invariance 检测（用 data[:t] 重算，必须与全样本在 [:t] 上逐值相等，抽样 20 个 t）。
@@ -21,6 +25,31 @@
 ## 怎么跑
 
 **一步步的手册在 `RUNBOOK.md`**（每步该看到什么、产物是什么、卡住对照表、耗时预算）。下面是速览。
+
+**换机器第一步装依赖**：`python -m pip install -r requirements.txt` → `python -X utf8 scripts/preflight.py`。清单是把代码里的 import 扫出来的（不是抄博客），版本是**下限**不是锁定；**以 `preflight.py` 实测到的版本为准**。别用裸 `pip`：本机 PATH 上有 5 个 `python.exe`，装进另一个环境里 preflight 照样判红。
+
+### 给别人看的三分钟入口（离线：不需要网络、不需要真实数据）
+
+```
+python -X utf8 run_all.py                                   # 几十秒，产出 reports/selftest/
+python -X utf8 -m pytest tests/test_lookahead.py -v          # 前视检测那一组，应当全绿
+```
+
+四件事该看到：
+
+1. `run_all.py` 的最后一行打印「真实数据侧未达成判据 = [...] ⇒ 项目状态 `<v1.0`」，退出码仍是 0。
+   **它会当着别人的面承认没做完**：判据没全绿就不许显示绿灯、也不许把合成结果当市场结论 —— 这条硬编在 `run_all.py` 里，不是文档里的承诺。
+2. 阶段 2 打印这一行（逐字来自 `reports/RUNLOG.md`）：
+   `[PASS] criterion2_lookahead  诚实流水线 0 泄漏=True / 8 个坑抓到 7 个 / 漏网 无 / 溯源门 厂商前复权=FAIL 后复权=PASS`
+   靶子是 `src/w1/traps.py` 里 **8 条故意写坏的流水线 + 1 条诚实对照**；诚实对照必须**不**被抓，否则检测器在乱叫。
+   那 1 条抓不到的也是设计的一部分：厂商前复权价「交付即被未来改写」，前缀检测**按设计**看不见它，只能由溯源门拒绝 ——
+   **能力边界写在报告里，而不是假装检测器万能**。没有靶子的「我的检测器没报错」这句话信息量为零。
+3. `tests/test_lookahead.py` 是最短的一条证据链：把输入截断成 `data[:t]` 重算，输出必须与全样本在前 t 行逐值相等（抽 20 个 t）——偷看未来的实现一定被抓住。
+4. 自检三联图（净值 / 换手 / IC 分布），**合成面板产出、带 `SYNTHETIC-CLIP` 标记，不是市场结论**：
+
+![自检三联图（合成数据，只验机器，不代表收益）](reports/selftest/fig/fig1_selftest.png)
+
+真实数据到位后，同一条命令会额外产出 `reports/real/` 的四页表与图（幸存者偏差的剔除/保留差额、成本×换手敏感性、执行滞后三口径对照），`reports/MEMO.md` 才是那一页结论。
 
 ```
 # 0) 联网前的体检：依赖/磁盘/网络三态(DNS-TCP-HTTPS)/akshare 冒烟
@@ -91,13 +120,13 @@ src/w1/metrics.py   IC/ICIR、Newey-West t、Fama-MacBeth、容量、deflated Sh
 src/w1/traps.py     8 条故意写坏的流水线（检测器的靶子）+ 1 条诚实对照
 src/w1/prefixcheck.py 前缀不变性检测（判据 2 的实现）
 src/w1/report.py    口径分流 + markdown 输出 + MANIFEST
-tests/              159 条（本机实测 157 passed / 1 skipped / 1 failed —— 红的那条是档案门故意留红：体检档案被 --only 覆盖成 4 个端点，只有重跑全量 akprobe 才会绿）：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例，含「登记不许过期」「missing_ok 凭证必须列全列名」）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
+tests/              165 条（本机实测 164 passed / 1 skipped / 0 failed；跳过的那条守的是「空样例只在已登记字段上判红」，没有非空样例时它无话可说）：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例，含「登记不许过期」「missing_ok 凭证必须列全列名」）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
 reports/real/        真实面板的四页表 + 图（与 selftest/ 由 ReportWriter 强制分流，互不串门）
 ```
 
 ## 已知缺陷
 
-见 `KNOWN_BUGS.md`（46 条，分七类：偏乐观的、口径未知的、统计近似、工程约束、KF 解析层留档、取数操作面、接口探测换来的事实（含东财/上交所限流的分工与「抽签式拒」、限速 vs 路径级拒绝的未定论、以及 `--only` 覆盖档案的事故））
+见 `KNOWN_BUGS.md`（49 条，分七类：偏乐观的、口径未知的、统计近似、工程约束、KF 解析层留档、取数操作面、接口探测换来的事实（含东财/上交所限流的分工与「抽签式拒」、限速 vs 路径级拒绝的未定论、以及 `--only` 覆盖档案的事故））
 其中**会改变结论的那 5 条**在 `reports/MEMO.md` 第 6 节，包括一条"不知道怎么测"的：
 akshare 历史行情是否被后续除权重写，我没有独立数据源可交叉验证。
 

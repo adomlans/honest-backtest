@@ -108,6 +108,18 @@ def field_mapping(df: pd.DataFrame, fields, what: str = "") -> list:
             rows.append({"字段": f, "列名": "缺", "口径警告": str(exc).split(chr(10))[0][:170]})
     return rows
 
+# 成交量单位：同一个 600000、同一批交易日，两条日线路径**差整整 100 倍**（2026-12-06 第 4 轮实测）。
+# 硬凭证是 probe/hist_raw.csv 与 probe/hist_sina.csv 两份接口原样返回的样例，
+# tests/test_probe_fixtures.py::test_the_two_daily_paths_differ_by_exactly_a_hundred_times 逐行复算：
+#   东财 成交额/成交量 ÷ ((最高+最低)/2) ~= 100  => 东财 volume 单位 = 手（100 股），成交额 = 元
+#   新浪 volume / 东财 volume ~= 100（相对差 <1e-4），两边成交额逐行相等 => 新浪 volume 单位 = 股
+#   东财 换手率/100 ~= 新浪 turnover（分母都是流通股本）
+# 下游目前只用 volume 判停牌（volume<=0，与单位无关）；但一旦拿它算换手率/容量/参与率，
+# 100 倍的口径差会一路活到报告里。所以单位必须由调用方**声明**并写进 BUILD_REPORT，不给默认值。
+VOLUME_UNIT = {
+    "hist_raw": "手（1 手 = 100 股；东财 stock_zh_a_hist，2026-12-06 实测）",
+    "hist_sina": "股（新浪 stock_zh_a_daily，2026-12-06 实测）",
+}
 HIST_FIELDS = ("date", "close", "volume")
 HIST_OPTIONAL = ("open", "high", "low", "amount")
 FUND_COLS = ["code", "period_end", "avail_date", "book_value"]
@@ -520,7 +532,8 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
                 calendar_dates=None, start=None, end=None, name: str = "akshare",
                 industry_is_pit: bool = False, cash_scale: float = 10.0,
                 min_history_days: int = 120, require_delist: bool = True,
-                code_padding: int | None = None) -> tuple:
+                code_padding: int | None = None,
+                           volume_source: str | None = None) -> tuple:
     """接口原样表 -> 面板。返回 (panel, facts)，facts 是要粘进 BUILD_REPORT.md 的装配事实。
 
     面板键与 w1.synth 完全一致，所以 pipeline/prefixcheck/tests 一行都不用改就能跑真实数据。
@@ -565,6 +578,14 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
               if "amount" in next(iter(frames.values())) else None)
     fact("日线可装配标的数", len(codes), "跳过 %d 只（明细见 skipped 清单）" % len(skipped))
     fact("样本区间", "%s .. %s" % (cal[0].date(), cal[-1].date()), "%d 个交易日" % len(cal))
+    if volume_source is not None and str(volume_source) not in VOLUME_UNIT:
+        raise SchemaError("volume_source 只认 " + "/".join(sorted(VOLUME_UNIT)) + "，收到 " + str(volume_source)
+                          + "：单位不许猜，也别指望默认值")
+    unit = VOLUME_UNIT.get(str(volume_source)) if volume_source is not None else None
+    fact("volume 单位", unit or "未声明：调用方没传 volume_source",
+         "两条日线路径差 100 倍（东财=手、新浪=股），已用样例逐行复算；现在下游只用 volume 判停牌"
+         if unit else
+         "akbuild 必须带 --volume-source hist_raw|hist_sina；没声明之前不许拿 volume 算换手率/容量/参与率")
 
     # --- 3. 公司行为 -> TR 指数 ---
     cash = {c: pd.Series(0.0, index=cal) for c in codes}

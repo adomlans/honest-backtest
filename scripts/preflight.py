@@ -27,7 +27,10 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 OUT_DIR = os.path.join(ROOT, "data", "raw", "ak")
 NEED_PKGS = [("pandas", (2, 1)), ("numpy", (1, 26)), ("pyarrow", (14, 0)), ("akshare", (1, 12)),
-             ("pytest", (7,))]   # pytest 也算依赖：run_all.py 最后一步要用同一个解释器起 pytest 子进程
+             ("pytest", (7,)), ("scipy", (1, 11)), ("statsmodels", (0, 14)),
+             ("matplotlib", (3, 7))]   # 一个都不许当「可选」：pytest 是 run_all.py 最后一步要用同一个解释器起子进程；
+# scipy 是 src/w1/{factors,metrics}.py 的硬依赖；statsmodels 是 tests/test_quant_layer.py 的 Newey-West 交叉验证；
+# matplotlib 画自检三联图。少任何一个都是「体检报 GO、跑到阶段 3 或跑测试才 ImportError」—— 判据 6 最怕的那种。
 # 本流水线全部实测是在 akshare 1.18.97 上做的；偏离这个版本不算错，但列名/端点改版的概率随距离上升，
 # 所以偏离基准时先跑 scripts/akprobe.py（它会打印真实列名）再跑 akfetch。
 AKSHARE_BASELINE = "1.18.97"

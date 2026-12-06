@@ -251,3 +251,22 @@ def test_built_panel_passes_prefixcheck_on_honest_pipeline():
                             warmup=12, name="built_trap").run()
     assert not rep2.ok
     assert rep2.summary()["不一致格子数"].iloc[0] > 0
+# ---------------- 成交量单位：必须由调用方声明（两条日线路径差 100 倍） ----------------
+def test_volume_unit_must_be_declared_and_matches_the_source():
+    def unit_row(facts):
+        rows = facts[facts["装配事实"] == "volume 单位"]
+        assert len(rows) == 1, "装配事实里 volume 单位必须恰好一行，多行就是口径自相矛盾"
+        return rows.iloc[0]
+
+    _p, facts, _s = build(volume_source="hist_raw")
+    row = unit_row(facts)
+    assert str(row["值"]) == str(AK.VOLUME_UNIT["hist_raw"]), "单位说明被改写了：这一行是 BUILD_REPORT 的口径来源"
+    assert "手" in str(row["值"]) and "100" in str(row["值"])
+
+    _p, facts, _s = build()                                  # 没声明：宁可写"未声明"也不许给默认单位
+    row = unit_row(facts)
+    assert "未声明" in str(row["值"])
+    assert "换手率" in str(row["说明"]), "没声明时必须把'不许拿来算什么'一起写出来"
+
+    with pytest.raises(AK.SchemaError):
+        build(volume_source="hist_qfq")                      # 认不出的来源：当场报错，不许静默降级

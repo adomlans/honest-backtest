@@ -15,7 +15,7 @@
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
-| 明明装过 pandas，跑起来却说 `No module named pytest`，或 pandas 版本对不上 | 这台机器 PATH 上有 **5 个 `python.exe`**，默认 `python` 解析到 `C:\Python314`（第二顺位才是 anaconda），装了依赖的是 anaconda 那个 | 第 0 步体检的「解释器」一行必须是 `C:\Users\lenovo\anaconda3\python.exe`；不是就把本文所有 `python` 换成完整路径 `& C:\Users\lenovo\anaconda3\python.exe` |
+| 明明装过 pandas，跑起来却说 `No module named pytest`，或 pandas 版本对不上 | 一台机器往往有多个 `python.exe`（本机 PATH 上 **5 个**）：默认 `python` 解析到 `C:\Python314\python.exe`，装了依赖的是 anaconda 那一个 —— **装包的和跑代码的必须是同一个解释器** | 第 0 步体检打印的「解释器」那一行就是答案：把本文里所有 `python` 换成**它**的完整路径（本机 `& C:\Users\lenovo\anaconda3\python.exe`，换机器换路径） |
 | `--codes 000001,600000` 报「代码 '1' 解析不出 6 位数字代码」 | PowerShell 把逗号当数组、`000001` 被当数字变成 1 | 加引号：`--codes "000001,600000"`，或改用 `--codes-file` |
 | `Get-Content README.md` 满屏乱码 | PS 默认按 GBK 解 UTF-8 文件 | 用 VS Code 打开，或 `Get-Content -Encoding UTF8 <文件>` |
 | 长命令里嵌引号就炸 | PS 的引号转义规则 | 一律 `python -X utf8 脚本名 --参数`，别套 `python -c "..."` |
@@ -28,7 +28,7 @@
 python -X utf8 scripts/preflight.py
 ```
 - **该看到**：`判定：GO：依赖/路径/网络/akshare 冒烟 全部通过`，最后一行 `RC=0`。
-  **顺手看「解释器」那一行**：必须是 `C:\Users\lenovo\anaconda3\python.exe`。它下面还会打印 PATH 上另外几个 python——那些一个都不许用（`run_all.py` 用当前解释器起 pytest 子进程，混用必出假红）。
+  **顺手看「解释器」那一行**：必须是**你装依赖的那一个解释器**（本机 `C:\Users\lenovo\anaconda3\python.exe`，换机器换路径 —— 本文里出现绝对路径的只有这一处和本机实测数字）。它下面还会打印 PATH 上另外几个 python —— 那些一个都不许用（`run_all.py` 用当前解释器起 pytest 子进程，混用必出假红）。
 - **产出**：`data/raw/ak/_preflight.json`（机读，含每个主机的 DNS/TCP/HTTPS 结果与解析到的 IP）。
 - **过**：退出码 0。**退出码不是 0 就别往下走**，1 = 网络或 akshare 冒烟不通，2 = 依赖缺件。
 - **卡住**：
@@ -63,6 +63,7 @@ python -X utf8 scripts/akprobe.py --only list_sh_main list_sh_kcb delist_sh hist
 - **`列名待实测`（pending_probe）端点的规矩**：`akfetch` 撞上它们直接**拒绝运行，退出码 3**（0 正常 / 2 缺 akshare / 3 列名未实测）。唯一出路四步：`akprobe --only <key>` → 读它打印的真实列名（样例在 `probe_pending/`）→ 写进 `src/w1/ak_io.ALIASES` 并**删掉 `ENDPOINTS` 里的 `pending_probe`** → `pytest`。为什么值得这么麻烦：列名猜错时装配照样能算出一个数且全程不报错，它会一路活到报告里。
 - **红色怎么读**：单轮探测的 FAIL 只说明「这一轮没拿到样例」，不说明「这个端点不可用」—— 上交所三条全局表在同一天两轮里通的**不是同几条**（第 1 轮：主板拒 / 科创板通 / 退市表通；第 2 轮：主板通 / 科创板拒 / 退市表拒）。全局表尤其 `delist_sh` 必须跑到至少通一次。
 - **第 3 轮读数（2026-12-06，`--sleep 12 --retries 6`）**：四条端点（沪主板、科创板、沪退市表、新浪日线）**全通**，其中两条在 4s 那一轮是被拒的 ⇒ 上一段那句「东财/上交所拒绝这类请求」降级成「这个节奏下被拒」，**优先怀疑限速**。所以第 1 步的默认动作变成：先全量慢节奏重测一次，一条命令同时办三件事 —— 把缺的 16 个端点档案补回来、验证东财 `hist_raw`/`hist_hfq`/`st_list` 在 12s 下到底通不通、把 `hist_sina` 的样例从 `probe_pending/` 升进 `probe/` 成为常驻夹具。
+- **第 4 轮读数（2026-12-06 晚，全量 21 端点，`--sleep 12 --retries 6`）**：`hist_raw`（东财不复权日线）**通了**、`hist_sina` 通，但 `hist_hfq`/`hist_qfq` 各试 7 次全拒 —— 同主机同参数只差一个 `adjust` ⇒ 拒绝精确到参数级；上交所三条全局表上一轮全通、这轮全拒 ⇒ 单轮红色仍然读不出「端点不可用」。档案已并档回 21 端点（本轮真实结果覆盖，不是手改）。 下一步就一条链路：`akfetch.py --dry-run` 看计划 → `akfetch.py --start 20150101 --end 20251231 --limit 30 --only trade_calendar list_sz list_bj delist_sz dividend balance_sheet hist_raw --sleep 6 --retries 6` → 有分片了才谈 `akbuild.py --limit 30 --volume-source hist_raw`（这个开关是成交量单位的硬闸）。 判据 3 的地基 `delist_sh` 单独慢节奏重测：`akprobe.py --only delist_sh --sleep 12 --retries 6`；拿不到就照实登记为阻塞，不许用「今天的在市快照」替代宇宙（`require_delist=True` 会当场拒）。
 
 ## 第 2 步 · 先看计划（dry-run，一个请求都不发）
 

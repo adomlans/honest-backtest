@@ -127,6 +127,8 @@ def main() -> int:
     ap.add_argument("--min-history", type=int, default=120)
     ap.add_argument("--alias", action="append", default=[], help="临时补列名 field=真实列名，可重复")
     ap.add_argument("--out", default=os.path.join(PROC, "panel.pkl"))
+    ap.add_argument("--volume-source", default="hist_raw", choices=sorted(AK.VOLUME_UNIT),
+                    help="声明 hist 分片来自哪个端点：成交量单位东财=手、新浪=股（差 100 倍），这一行会写进 BUILD_REPORT.md")
     argv = ap.parse_args()
 
     for a in argv.alias:
@@ -191,7 +193,7 @@ def main() -> int:
         mv=mv or None, calendar_dates=cal, start=argv.start, end=argv.end,
         industry_is_pit=argv.industry_pit, cash_scale=argv.cash_scale,
         min_history_days=argv.min_history, require_delist=not argv.allow_snapshot,
-        code_padding=n_pad)
+        code_padding=n_pad, volume_source=argv.volume_source)
 
     # 装配完立刻做两条真数据自检：能不能跑、和厂商后复权对不对得上
     extra = []

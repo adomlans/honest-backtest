@@ -490,4 +490,34 @@ def test_sina_daily_units_are_self_consistent_in_the_probe_sample():
         "amount/volume 跑到 [low, high] 外面去了 => volume/amount 的单位判断错了"
     assert (df["volume"] / df["outstanding_share"] - df["turnover"]).abs().max() < 1e-9, \
         "turnover 不恒等于 volume/outstanding_share => outstanding_share 不是换手率的分母"
+# ---------------- 两条日线路径的单位换算（单位这件事唯一的硬凭证） ----------------
+def test_the_two_daily_paths_differ_by_exactly_a_hundred_times():
+    """同一个 600000、同一批交易日：东财 volume 单位=手，新浪 volume 单位=股。
 
+    这条测试不引用任何文档、不 import akshare：它只把两份接口原样返回的样例放在一起算。
+    它守的是三件事：① 两源的成交额必须本来就是同一个数（否则下面全部结论不成立）；
+    ② volume 的 100 倍关系（决定容量/换手率会不会错两个数量级）；
+    ③ 换手率的分母是流通股本（决定 size/B-M 会不会被算小）。
+    """
+    em, sn = load("hist_raw"), load("hist_sina")
+    if not len(em) or not len(sn):
+        pytest.skip("hist_raw / hist_sina 有一份是空表：单位结论要用非空样例复算")
+    em = em.copy(); sn = sn.copy()
+    em["日期"] = pd.to_datetime(em["日期"])
+    sn["date"] = pd.to_datetime(sn["date"])
+    j = em.merge(sn, left_on="日期", right_on="date", how="inner")
+    assert len(j) >= 5, "两份样例的日期几乎没有重叠（%d 行）：结论不能建立在没交集的样本上" % len(j)
+
+    # ① 成交额：两条独立路径给的是同一个数（元）
+    assert bool(((j["成交额"] - j["amount"]).abs() / j["amount"] < 1e-6).all()), \
+        "成交额对不上，后面的单位推断全部作废"
+    # ② 成交量：新浪 = 东财 x 100
+    r = j["volume"] / j["成交量"]
+    assert bool(((r - 100.0).abs() / 100.0 < 1e-4).all()), ("成交量不是 100 倍关系：", r.tolist())
+    # ③ 东财成交额/成交量 落在价格的一百倍上 => 东财给的是"手"
+    mid = (j["最高"] + j["最低"]) / 2.0
+    assert bool((((j["成交额"] / j["成交量"]) / mid).between(95.0, 105.0)).all()), "单位推断失败"
+    # ④ 换手率：东财是百分数、新浪是小数，且分母都是流通股本
+    assert bool(((j["换手率"] / 100.0 - j["turnover"]).abs() < 5e-4).all()), "换手率口径不一致"
+    assert float((j["volume"] / j["outstanding_share"] - j["turnover"]).abs().max()) < 1e-9, \
+        "换手率的分母不是 outstanding_share：它就不是流通股本，前面所有结论重查"
