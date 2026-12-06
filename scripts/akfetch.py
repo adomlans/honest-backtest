@@ -132,8 +132,9 @@ def main() -> int:
     ap.add_argument("--only", nargs="*", default=None)
     ap.add_argument("--skip", nargs="*",
                     default=["hist_qfq", "hist_sina", "allotment_sina", "mv_daily", "index_cons"],
-                    help="默认跳过：前复权只存档不必需、hist_sina 列名待实测、配股/百度市值慢、指数成分不是宇宙")
-    ap.add_argument("--sleep", type=float, default=0.6, help="每次调用后的最小间隔（秒）")
+                    help="默认跳过：前复权只存档、配股与百度市值慢、指数成分不是宇宙。hist_sina 是日线第二路径（列名已实测、复权口径未实证），要打开它就把本项写全：--skip hist_qfq mv_daily index_cons")
+    ap.add_argument("--sleep", type=float, default=2.0,
+                    help="每次调用后的最小间隔（秒）。2026-12-06 实测：0.6s 与 4s 节奏下东财 hist 全被拒，12s 节奏下同批端点 4/4 通过 —— 先小样本慢节奏跑通再说全量")
     ap.add_argument("--retries", type=int, default=2)
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--dry-run", action="store_true",
@@ -298,6 +299,12 @@ def main() -> int:
     log("下一步：python scripts/akbuild.py --start %s --end %s" % (argv.start, argv.end))
     if failures:
         log("有失败项：先修端点/参数再补拉（这个脚本会自动跳过已存在的分片，重跑即续传）")
+    hd = os.path.join(OUT, "hist_raw")
+    n_raw = len(os.listdir(hd)) if os.path.isdir(hd) else 0
+    if n_raw == 0:
+        log("提醒：data/raw/ak/hist_raw/ 一格都没有（判据2 的地基还是空的）：")
+        log("  要么放慢节奏重试东财：--only hist_raw hist_hfq --limit 5 --sleep 12 --retries 6")
+        log("  要么打开第二路径（新浪日线，列名已实测）：--skip hist_qfq mv_daily index_cons 里别写 hist_sina")
     return 0
 
 

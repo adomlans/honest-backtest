@@ -181,3 +181,12 @@
 | selftest/fig/README.md | synthetic | 48fe47799558 | 113 | 2026-12-06 17:47:56 |
 | TESTLOG.md | real | 68bc0a57a205 | 334 | 2026-12-06 17:48:34 |
 | STATUS.md | real | 6298a56e973e | 1717 | 2026-12-06 17:48:34 |
+| selftest/00_env.md | synthetic | e37a0409ddc6 | 1612 | 2026-12-06 19:21:45 |
+| selftest/02_prefixcheck.md | synthetic | d0d7934a0ed4 | 3023 | 2026-12-06 19:21:50 |
+| selftest/03_survivorship.md | synthetic | b2263652078d | 4050 | 2026-12-06 19:21:50 |
+| selftest/04_costs.md | synthetic | 8c637a35ebd0 | 1476 | 2026-12-06 19:21:51 |
+| selftest/05_execution_lag.md | synthetic | f62e0d876055 | 2150 | 2026-12-06 19:21:51 |
+| selftest/06_perf_ic.md | synthetic | c0f2b3dfff55 | 2594 | 2026-12-06 19:21:51 |
+| selftest/fig/README.md | synthetic | 48fe47799558 | 113 | 2026-12-06 19:21:52 |
+| TESTLOG.md | real | d04d8dbdbd01 | 775 | 2026-12-06 19:22:17 |
+| STATUS.md | real | 6298a56e973e | 1717 | 2026-12-06 19:22:17 |

@@ -81,6 +81,10 @@ ALIAS_CAVEATS: dict[str, str] = {
 # 故意不进候选表的列（写在这而不是塞回 ALIAS_CAVEATS，因为候选表里根本没有它）：
 #   东财分红的「最新公告日期」= 方案被改过几版之后的最新公告日，拿它当 announce_date 会把 PIT 生效点推后；
 #   东财财报的「TOTAL_EQUITY」= 含少数股东权益，B/M 的分母口径不对。
+#   新浪日线的「outstanding_share」= 流通股本（换手率的分母），不是总股本：拿它当 shares_total 会让
+#     size 与 B/M 的分母串味（实测样本 600000 只有 2015 年 1 月那一段：14,922,777,132 股）；
+#   新浪日线的「turnover」= 换手率，恒等于 volume / outstanding_share（样例最大绝对差 1e-16）=> 自算即可，
+#     不必依赖厂商给的那一列。
 # tests/test_probe_fixtures.py 盯住 ALIAS_CAVEATS 与候选表不许有一边过期。
 
 
@@ -119,6 +123,7 @@ FUND_COLS = ["code", "period_end", "avail_date", "book_value"]
 #                 非空样例里这一列必须解析得出；解析不出就是改版了 -> 测试红。
 #   pending_probe = 列名**还没实测**（新登记的备用路径）。akprobe 只把样例落 probe_pending/，
 #                 不进回归夹具也不判红；akfetch 遇到带这个键的端点直接拒绝运行。实测完必须删掉这个键。
+# 2026-12-06：hist_sina 实测完毕后，当前挂着 pending_probe 的端点 = 0 个；只有新登记备用路径时才用它。
 E = dict
 ENDPOINTS: list[dict] = [
     E(key="trade_calendar", func="tool_trade_date_hist_sina", kwargs={}, scope="once",
@@ -129,13 +134,15 @@ ENDPOINTS: list[dict] = [
       # 2026-12-06 实测：沪市主板清单 1700 只、6 列（证券代码/证券简称/证券全称/公司简称/公司全称/上市日期），
       # 与科创板同构，同样没有股本 -> 沪市整体拿不到股本，size 的退化路径只剩深市+北交所。
       missing_ok={"shares_total": "1.18.97 实测沪市主板清单 6 列里没有股本（与科创板同构）："
-                                  "沪市 size 只能走 mv_daily，不许拿别的表的股本凑"}),
+                                  "沪市 size 只能走 mv_daily，不许拿别的表的股本凑"},
+      missing_ok_confirmed={"shares_total": "2026-12-06 实测返回全部 6 列 = 证券代码/证券简称/证券全称/公司简称/公司全称/上市日期：没有任何股本、股份、市值类列 -> 是真没有，不是改名"}),
     E(key="list_sh_kcb", func="stock_info_sh_name_code", kwargs={"symbol": "科创板"}, scope="once",
       fields=["code", "name", "list_date", "shares_total"], gives="科创板在市清单",
       pit="否", criterion="判据3",
       # 2026-12-06 实测：科创板清单只有 6 列（证券代码/证券简称/证券全称/公司简称/公司全称/上市日期），
       # 没有股本列。缺失原因写在这里而不是"顺手标成可选"：市值退化路径要靠 mv_daily。
-      missing_ok={"shares_total": "1.18.97 实测科创板清单 6 列里没有股本：size 走 mv_daily，别用别的表凑"}),
+      missing_ok={"shares_total": "1.18.97 实测科创板清单 6 列里没有股本：size 走 mv_daily，别用别的表凑"},
+      missing_ok_confirmed={"shares_total": "2026-12-06 实测返回全部 6 列 = 证券代码/证券简称/证券全称/公司简称/公司全称/上市日期：没有任何股本、股份、市值类列 -> 是真没有，不是改名"}),
     E(key="list_sz", func="stock_info_sz_name_code", kwargs={"symbol": "A股列表"}, scope="once",
       fields=["code", "name", "list_date", "shares_total"], gives="深市在市清单",
       pit="否", criterion="判据3"),
@@ -164,15 +171,20 @@ ENDPOINTS: list[dict] = [
       kwargs={"symbol": "<code>", "period": "daily", "start_date": "<start>", "end_date": "<end>",
               "adjust": "qfq"}, scope="per_code", fields=["date", "close"],
       gives="厂商前复权：只存档做反例，禁止进流水线", pit="否（交付即被未来改写）", criterion="判据2 溯源门反例"),
-    # 2026-12-06：东财 hist_raw/hfq/qfq 两轮探测（第二轮 --sleep 4 --retries 4，每端点试 5 次）全被拒，
-    # 而新浪这条路 preflight 每次都能返回 21 行 => 它是日线唯一在这台机器上验证过可达的来源。
-    # 但它的列名**还没实测**（只有行数），所以挂 pending_probe：akprobe 会把样例落到 probe_pending/，
-    # 不进回归夹具、不判红；实测完把真实列名写进 ALIASES 并删掉 pending_probe，才准进 akfetch。
+    # 第 1/2 轮（2026-12-06，--sleep 2 与 --sleep 4）：东财 hist_raw/hfq/qfq 每端点试 5 次全被拒，
+    # 而新浪这条路 preflight 每次都通 => 日线唯一在这台机器上反复可达的来源是新浪。
+    # 第 3 轮（--sleep 12 --retries 6）列名实测完成：样本 600000 返回 2865 行 x 9 列
+    #   date open high low close volume amount outstanding_share turnover
+    # 单位与口径自洽核对（拿样例算出来的，不是照文档抄的）：
+    #   amount / volume 100% 落在 [low, high] => volume 单位=股、amount 单位=元;
+    #   volume / outstanding_share 与 turnover 逐行相等（最大绝对差 1e-16）=> outstanding_share
+    #   是换手率的分母 = 流通股本（单位同 volume），它不能顶替 shares_total（总股本）。
+    # 仍未实证：adjust="" 究竟给不给不复权价。没实证前这条只当备用路径，不许当主源（见 DATA_SOURCES.md）。
     E(key="hist_sina", func="stock_zh_a_daily",
       kwargs={"symbol": "<mkt+code>", "start_date": "<start>", "end_date": "<end>", "adjust": ""},
       scope="per_code", fields=["date", "close", "volume", "open", "high", "low", "amount"],
-      gives="新浪不复权日线（东财 hist 被拒时的第二路径；列名待实测）", pit="是",
-      criterion="判据2 价格口径的备用路径", pending_probe=True),
+      gives="新浪日线（东财 hist 被拒时的第二路径；2026-12-06 列名已实测，复权口径未本机实证）",
+      pit="是", criterion="判据2 价格口径的备用路径"),
     E(key="dividend", func="stock_fhps_detail_em", kwargs={"symbol": "<code>"}, scope="per_code",
       fields=["ex_date", "cash_per_share", "bonus_per_share", "announce_date"],
       gives="东财分红送配：除权除息日 + 每10股派息/送转", pit="是", criterion="判据2 TR 指数、除权参考价"),

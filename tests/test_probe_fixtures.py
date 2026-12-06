@@ -10,6 +10,7 @@
 """
 import json
 import os
+import re
 
 import pandas as pd
 import pytest
@@ -91,7 +92,9 @@ def test_probe_json_is_machine_readable():
         pytest.skip(SKIP_WHY)
     d = json.load(open(PROBE_JSON, encoding="utf-8"))
     assert d.get("存在性"), "_probe.json 里没有函数存在性结果"
-    assert len(d.get("端点", {})) >= 15, "体检只覆盖到 %d 个端点" % len(d.get("端点", {}))
+    assert len(d.get("端点", {})) >= 15, ("体检档案只覆盖到 %d 个端点：--only 只测几个端点时档案会被覆盖成那几个"
+                    "（akprobe 现已并档）。修法：重跑全量 python scripts/akprobe.py"
+                    % len(d.get("端点", {})))
     assert d.get("_probed_at_local"), "_probe.json 没有探测时间：这份体检无法追溯到哪一天"
 
 
@@ -215,7 +218,8 @@ def test_check_fields_two_kinds_of_missing_point_the_opposite_way():
     四种情况各钉一颗钉子（用真实夹具，不造数据）：
       1) 登记 empty_ok + 非空样例 -> 必须解析得出，且**一个字段只出一行**；
       2) 登记 empty_ok + 空表     -> 算已知缺失（登记类型 empty_ok），不是硬失败；
-      3) 登记 missing_ok + 非空却仍解析不出 -> 打「须核对」：要么真没有，要么改名了；
+      3) 登记 missing_ok（没有全列名凭证）+ 非空却仍解析不出 -> 打「须核对」；
+      3b) 同一列若挂在 missing_ok_confirmed 里（全列名已实测过）-> 不再打「须核对」；
       4) 没登记又解析不出 -> 硬失败，akfetch 会在当场抛 SchemaError。
     """
     AP = _load_akprobe()
@@ -236,7 +240,13 @@ def test_check_fields_two_kinds_of_missing_point_the_opposite_way():
     assert not hard, hard
     assert [r["字段"] for r in rows] == ["code", "name", "list_date"], rows
     assert [(s["字段"], s["须核对"], s["登记类型"]) for s in soft] == [
-        ("shares_total", True, "missing_ok")], soft
+        ("shares_total", False, "missing_ok(全列名已实测)")], soft
+    # 同一张表，把「全列名已实测」这条凭证摘掉 -> 立刻退回「须核对」：报警只在该打的时候打
+    unconfirmed = dict(kcb)
+    unconfirmed.pop("missing_ok_confirmed")
+    _, hard2, soft2 = AP.check_fields(load("list_sh_kcb"), unconfirmed)
+    assert not hard2 and soft2[0]["须核对"] is True, soft2
+    assert soft2[0]["登记类型"] == "missing_ok" and soft2[0]["全列名凭证"] == "", soft2
 
     bare = load("list_sz").iloc[0:0, 0:0]
     rows, hard, soft = AP.check_fields(bare, sz)
@@ -395,3 +405,89 @@ def test_every_alias_caveat_is_written_in_data_sources():
     known = {c for cands in AK.ALIASES.values() for c in cands}
     stale = [c for c in AK.ALIAS_CAVEATS if c not in known]
     assert not stale, "ALIAS_CAVEATS 里留着候选表已经没有的列名（一边改过一边没改）：%s" % stale
+
+# ------------------------------------------- 并档 / 结论区判定 / 全列名凭证 / 新浪日线（第 3 轮）
+def test_merge_reports_keeps_the_archive_and_refuses_offline_stubs():
+    """--only 只测 4 个端点时不许把另外 16 个端点的列名档案覆盖掉（2026-12-06 真发生过一次）；
+    --offline 的桩（没有列名）也不许覆盖任何已有记录 —— 那种覆盖和删档案没区别。"""
+    AP = _load_akprobe()
+    prev = {"端点": {"a": {"status": "OK", "columns": ["x"]},
+                     "b": {"status": "调用失败"}}, "_历史": [{"at": "old"}]}
+    cur = {"端点": {"a": {"status": "offline"}, "b": {"status": "offline"},
+                    "c": {"status": "OK"}}, "_历史": [{"at": "new"}]}
+    mg = AP.merge_reports(prev, cur)
+    assert mg["端点"]["a"]["columns"] == ["x"], "offline 桩覆盖了实测列名"
+    assert mg["端点"]["b"]["status"] == "调用失败"
+    assert mg["端点"]["c"]["status"] == "OK"
+    assert [h["at"] for h in mg["_历史"]] == ["old", "new"]
+    assert set(AP.merge_reports({}, cur)["端点"]) == {"a", "b", "c"}
+
+
+def test_pending_and_stale_conclusions_use_flags_not_status_strings():
+    """结论区曾经比 status == "OK 列名待实测"，而 status 从来没被写成那个值：
+    第 3 轮明明探到 hist_sina 待实测，结论区一声不吭。现在比标记，须核对还带端点名并去重。"""
+    AP = _load_akprobe()
+    rep = {"端点": {"hist_sina": {"status": "OK", "列名待实测": True},
+                    "x": {"status": "OK"},
+                    "y": {"status": "OK", "缺失已登记原因": [{"字段": "shares_total", "须核对": True}]},
+                    "z": {"status": "OK", "缺失已登记原因": [{"字段": "shares_total", "须核对": True}]}}}
+    assert AP.pending_endpoints(rep) == ["hist_sina"]
+    assert AP.stale_fields(rep) == ["shares_total@y", "shares_total@z"]
+    assert AP.pending_endpoints({"端点": {"k": {"status": "OK 列名待实测"}}}) == []
+
+
+def missing_ok_confirmed(key):
+    return ep(key).get("missing_ok_confirmed", {}) or {}
+
+
+CONFIRMED = sorted(e["key"] for e in AK.ENDPOINTS if e.get("missing_ok_confirmed"))
+
+
+@pytest.mark.parametrize("key", CONFIRMED)
+def test_missing_ok_confirmed_quotes_the_whole_column_set(key):
+    """「这列是真没有、不是改名」这句话得用全列名来撑：凭证要逐条列出接口真的返回的每一列，
+    列数也要对得上。写不出全列名就退回「须核对」，不许空口登记成已确认。"""
+    for field, note in sorted(missing_ok_confirmed(key).items()):
+        assert field in missing_ok(key), (key, field, "全列名凭证必须同时是一条 missing_ok 登记")
+        assert len(note) >= 20 and "实测" in note, (key, field, note)
+        cols = [str(c) for c in load(key).columns]
+        for c in cols:
+            assert c in note, (key, field, "凭证漏了接口真的返回的一列：%s" % c)
+        m = re.search(r"(\d+)\s*列", note)
+        assert m and int(m.group(1)) == len(cols), (key, "凭证说 N 列，接口给了 %d 列" % len(cols))
+
+
+def _measured_columns(key):
+    """_probe.json 是 akprobe 联网实测的唯一档案：hist_sina 的列名从这里取，不许手抄。"""
+    if not os.path.exists(PROBE_JSON):
+        pytest.skip(SKIP_WHY)
+    info = json.load(open(PROBE_JSON, encoding="utf-8")).get("端点", {}).get(key) or {}
+    return [str(c) for c in info.get("columns") or []]
+
+
+def test_sina_daily_measured_columns_resolve_every_declared_field():
+    cols = _measured_columns("hist_sina")
+    if len(cols) < 4:
+        pytest.skip("hist_sina 的列名还没进体检档案：跑 python scripts/akprobe.py --only hist_sina")
+    df = pd.DataFrame([dict(zip(cols, [1.0] * len(cols)))])
+    for f in ep("hist_sina")["fields"]:
+        assert AK.resolve(df, f, "hist_sina") in cols, f
+    with pytest.raises(AK.SchemaError):
+        AK.resolve(df, "shares_total", "hist_sina")     # 换手率的分母是流通股本，不是总股本
+    assert not any("outstanding" in str(c) for c in AK.ALIASES["shares_total"])
+
+
+def test_sina_daily_units_are_self_consistent_in_the_probe_sample():
+    """DATA_SOURCES 里「volume=股、amount=元、outstanding_share=流通股本」是算出来的不是猜的：
+    两条恒等式在样例上必须成立，否则说明单位判断错了。样例不在（新克隆）时跳过并写明怎么补。"""
+    p = os.path.join(AK_DIR, "probe_pending", "hist_sina.csv")
+    if not os.path.exists(p):
+        pytest.skip("没有 probe_pending/hist_sina.csv：跑 python scripts/akprobe.py --only hist_sina")
+    df = pd.read_csv(p, encoding="utf-8-sig")
+    assert len(df) >= 5, "样例只有 %d 行，不足以验单位" % len(df)
+    avg = df["amount"] / df["volume"]
+    assert ((avg >= df["low"] - 1e-9) & (avg <= df["high"] + 1e-9)).all(), \
+        "amount/volume 跑到 [low, high] 外面去了 => volume/amount 的单位判断错了"
+    assert (df["volume"] / df["outstanding_share"] - df["turnover"]).abs().max() < 1e-9, \
+        "turnover 不恒等于 volume/outstanding_share => outstanding_share 不是换手率的分母"
+

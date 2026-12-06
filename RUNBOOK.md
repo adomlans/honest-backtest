@@ -34,18 +34,17 @@ python -X utf8 scripts/preflight.py
 - **卡住**：
   - 看到 `TCP通/HTTP挂` ⇒ 链路被中间设备接管（沙箱/代理黑洞）。先看输出的「代理环境变量」那一行；有 `HTTP_PROXY=...` 就在当前窗口执行 `Remove-Item Env:HTTP_PROXY; Remove-Item Env:HTTPS_PROXY; Remove-Item Env:ALL_PROXY` 后重跑。
   - `所有主机解析到同一个 IP` ⇒ DNS 被改写，换网络（手机热点）再试。
-    2026-12-06 两轮实测正是这一档：`preflight` 关键主机 HTTP 6/6 全通、新浪日历 8797 行、新浪日线 21 行，但 akprobe 20 个端点里 8 个每次全拒（`push2his`/`push2`/`datacenter-web` 三条路全拒，`emweb.securities.eastmoney.com` 每次全通）⇒ 结论「有网，是东财拒绝这类请求」，处置 = 慢速 / 换时段 / 换出口，**不是改代码**；
+    2026-12-06 两轮实测正是这一档：`preflight` 关键主机 HTTP 6/6 全通、新浪日历 8797 行、新浪日线 21 行，但 akprobe 20 个端点里 8 个每次全拒（`push2his`/`push2`/`datacenter-web` 三条路全拒，`emweb.securities.eastmoney.com` 每次全通）⇒ 结论「有网，是东财拒绝这类请求」，处置 = 慢速 / 换时段 / 换出口，**不是改代码**（第 3 轮 12s 节奏把上一轮被拒的全跑通 ⇒ 优先怀疑限速，见第 1 步）；
 - 只想查环境不查网：`--offline`（GO 只覆盖离线面）。
 - 耗时：**20 秒以内**。
 
 ## 第 1 步 · 实测接口列名（akprobe）
 
 ```
-python -X utf8 scripts/akprobe.py                        # 全 20 个端点，端点之间固定歇 2s
-python -X utf8 scripts/akprobe.py --sleep 4 --retries 4  # 东财掐连接时的慢速档（2026-12-06 用的就是这条）
-python -X utf8 scripts/akprobe.py --only hist_raw st_list --max-codes 3  # 只重测可疑端点，每类最多换 3 个样本代码
-python -X utf8 scripts/akprobe.py --only list_sh_main list_sh_kcb delist_sh --sleep 12 --retries 6  # 上交所全局表：抽签式拒，单独慢速跑到通
-python -X utf8 scripts/akprobe.py --only hist_sina                # 列名待实测的端点：样例落 probe_pending/，不进回归夹具
+python -X utf8 scripts/akprobe.py --sleep 12 --retries 6   # 默认动作：全 21 个端点慢节奏重测（约 15 分钟）；档案并档，不会冲掉别的端点
+python -X utf8 scripts/akprobe.py                          # 默认 6s 节奏（第 1、2 轮用 2s/4s 时东财系成片被拒，别再照抄快档）
+python -X utf8 scripts/akprobe.py --only hist_raw st_list --max-codes 3   # 只重测可疑端点，每类最多换 3 个样本代码（现在会并档）
+python -X utf8 scripts/akprobe.py --only list_sh_main list_sh_kcb delist_sh hist_sina --sleep 12 --retries 6  # 抽签式拒的上交所全局表 + 新浪日线
 ```
 - **该看到**：每个端点一行结论，并且**两类失败分开看**——
   `必需字段缺失` = 真红灯（别名表跟真实接口脱节）。akprobe **没有**临时改列名的开关，故意不给：
@@ -55,13 +54,15 @@ python -X utf8 scripts/akprobe.py --only hist_sina                # 列名待实
 - **产出**：`data/raw/ak/_probe.json`（含参数、字段解析、必需字段缺失、口径警告）+ `probe/<接口>.csv`。
   `probe/*.csv` 只在端点**成功**时写：后一轮失败不会覆盖已通过的样例 ⇒ 「先让它通一次、样例常驻」是有意义的第一步。
   这些 csv **同时是 `tests/test_probe_fixtures.py` 的夹具**：列名改版先让 pytest 红，而不是等 akfetch 跑到第 2000 只才炸。
+- **档案是并档的（2026-12-06 第 3 轮之后才有这条）**：`_probe.json` 只更新本轮真的探过的端点，其余端点保留旧记录（`档案说明` 写清是哪一轮、哪个节奏留下的），被替换的旧记录进 `_历史`。第 3 轮用 `--only` 时它还是整体覆盖，把 20 端点档案冲成了 4 个，旧内容当时没进 git ⇒ **档案目前仍缺 16 个端点**，`test_probe_json_is_machine_readable` 会一直红到下一次全量 akprobe。这条红**不许手改档案去消**（全过程见 KNOWN_BUGS G）。
 - **过**：`必需字段缺失` 为空；返回空表的端点（例：600000 从来没配股）只有登记过原因的字段允许缺。
 - **然后必须做**：把实测列名与口径警告抄进 `DATA_SOURCES.md` 第二节（判据 5 真实侧就看这张表）；「拉取时间」只填真正拿到数据那天（探测写 `探测 YYYY-MM-DD`，全量拉完才准写 `全量 YYYY-MM-DD`）。
 - **改了 `ak_io.ALIASES` 或 `ALIAS_CAVEATS` 必须**：重跑 akprobe + `python -X utf8 -m pytest -q`（有一条测试专门盯「代码改了、记录册没改」）。
 - **卡住**：FAIL 的接口**不要自己猜列名**。把 `_probe.json` 里那条的报错原文贴出来（贴给我/贴给模型）；唯一改法是把实测列名写进 `src/w1/ak_io.ALIASES`（候选顺序 = 口径优先级，旁边写清为什么），然后 `pytest` + 重跑 akprobe。唯一存在的临时出口在装配侧：`python scripts/akbuild.py --alias book_value=<真实列名>`，它只用来把已经拉下来的分片先跑通，**用完必须写回 ALIASES**（脚本会提醒）。akshare 每次升级都要重跑第 1 步。
-- 耗时：慢速档 **3-5 分钟**（这就是给风控看的，别嫌慢）。
+- 耗时：全 21 个端点、`--sleep 12 --retries 6` 约 **15 分钟**；默认 6s 节奏约 8 分钟。慢是给风控看的——前两轮 2s/4s 的代价是 8 个端点一条样例都没拿到，还得再跑一轮。
 - **`列名待实测`（pending_probe）端点的规矩**：`akfetch` 撞上它们直接**拒绝运行，退出码 3**（0 正常 / 2 缺 akshare / 3 列名未实测）。唯一出路四步：`akprobe --only <key>` → 读它打印的真实列名（样例在 `probe_pending/`）→ 写进 `src/w1/ak_io.ALIASES` 并**删掉 `ENDPOINTS` 里的 `pending_probe`** → `pytest`。为什么值得这么麻烦：列名猜错时装配照样能算出一个数且全程不报错，它会一路活到报告里。
 - **红色怎么读**：单轮探测的 FAIL 只说明「这一轮没拿到样例」，不说明「这个端点不可用」—— 上交所三条全局表在同一天两轮里通的**不是同几条**（第 1 轮：主板拒 / 科创板通 / 退市表通；第 2 轮：主板通 / 科创板拒 / 退市表拒）。全局表尤其 `delist_sh` 必须跑到至少通一次。
+- **第 3 轮读数（2026-12-06，`--sleep 12 --retries 6`）**：四条端点（沪主板、科创板、沪退市表、新浪日线）**全通**，其中两条在 4s 那一轮是被拒的 ⇒ 上一段那句「东财/上交所拒绝这类请求」降级成「这个节奏下被拒」，**优先怀疑限速**。所以第 1 步的默认动作变成：先全量慢节奏重测一次，一条命令同时办三件事 —— 把缺的 16 个端点档案补回来、验证东财 `hist_raw`/`hist_hfq`/`st_list` 在 12s 下到底通不通、把 `hist_sina` 的样例从 `probe_pending/` 升进 `probe/` 成为常驻夹具。
 
 ## 第 2 步 · 先看计划（dry-run，一个请求都不发）
 

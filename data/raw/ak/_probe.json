@@ -111,7 +111,8 @@
         }
       ],
       "样例文件": "data\\raw\\ak\\probe\\list_sh_main.csv",
-      "样本代码": null
+      "样本代码": null,
+      "档案说明": "2026-12-06 第 3 轮体检结果（--sleep 12 --retries 6）"
     },
     "list_sh_kcb": {
       "status": "OK",
@@ -191,7 +192,8 @@
         }
       ],
       "样例文件": "data\\raw\\ak\\probe\\list_sh_kcb.csv",
-      "样本代码": null
+      "样本代码": null,
+      "档案说明": "2026-12-06 第 3 轮体检结果（--sleep 12 --retries 6）"
     },
     "delist_sh": {
       "status": "OK",
@@ -255,7 +257,8 @@
         }
       ],
       "样例文件": "data\\raw\\ak\\probe\\delist_sh.csv",
-      "样本代码": null
+      "样本代码": null,
+      "档案说明": "2026-12-06 第 3 轮体检结果（--sleep 12 --retries 6）"
     },
     "hist_sina": {
       "status": "OK",
@@ -326,7 +329,18 @@
         }
       ],
       "样例文件": "data\\raw\\ak\\probe_pending\\hist_sina.csv",
-      "样本代码": "600000"
+      "样本代码": "600000",
+      "档案说明": "2026-12-06 第 3 轮体检结果（--sleep 12 --retries 6）"
     }
-  }
+  },
+  "_历史": [
+    {
+      "at": "2026-12-06 19:05:18",
+      "only": "事故记录",
+      "本轮探测": [],
+      "参数": {
+        "原因": "第 3 轮 --only 只测 4 个端点，把 20 个端点的档案覆盖成 4 个；旧内容当时没进 git，取不回来。akprobe 已改为并档（merge_reports），重跑一次全量 akprobe 即恢复其余端点的档案"
+      }
+    }
+  ]
 }
