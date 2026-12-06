@@ -19,7 +19,7 @@
 1) 只对"瞬时网络错误"重试（东财会随机掐连接），列名/口径问题第一次就记下来 —— 重试一万次列名也不会变；
 2) 端点之间默认停 2 秒、退避 2s/5s/10s 加抖动。连续 20 个端点零间隔猛敲是把自己打进风控名单；
 3) 接口返回空表时**换样本代码再看一次**（例：600000 从来没有配股，配股接口自然 0 列），
-   拿不到列名就是"未知"，写进端点的 missing_ok 并说明原因，绝不许照博客猜一个列名。
+   拿不到列名就是"不知道"：登记成 empty_ok（列在、这条样本没记录）并写清原因，绝不许照博客猜一个列名；结构上就没这列才用 missing_ok。两种缺的判红方向相反。
 """
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ from preflight import is_transient  # noqa: E402  瞬时/非瞬时判定只有�
 
 OUT_DIR = os.path.join(ROOT, "data", "raw", "ak")
 PROBE_DIR = os.path.join(OUT_DIR, "probe")
+# pending_probe 端点（列名还没实测）的样例落这里：它们不是契约，不能当回归夹具用。
+PENDING_DIR = os.path.join(OUT_DIR, "probe_pending")
 
 # 指数退避：本机实测东财 RemoteDisconnected 之后立刻重试（1s/2s）基本还是拒，2s 起跳更稳。
 BACKOFF_S = (2.0, 5.0, 10.0, 20.0)
@@ -64,6 +66,9 @@ def fill_kwargs(e, code, ak):
             kw[k] = time.strftime("%Y%m%d")
         elif v == "<MKT+code>":
             kw[k] = ("SH" if str(code).startswith("6") else "SZ") + str(code)
+        elif v == "<mkt+code>":       # 新浪要小写前缀（preflight 冒烟实测 sh600000 可用）
+            c = str(code).zfill(6)
+            kw[k] = ("sh" if c[0] == "6" else "sz" if c[0] in "03" else "bj") + c
         elif v == "<行业名>":
             try:
                 names = ak.stock_board_industry_name_em()
@@ -91,6 +96,10 @@ def call_with_retry(fn, kw, retries, key):
 def check_fields(df, e):
     """逐字段解析 -> (映射行, 必需缺失, 已登记原因的缺失)。
 
+    两种登记含义相反，判红方向也相反（ENDPOINTS 开头有说明）：
+      missing_ok 命中 + 非空样例 -> 仍打「须核对」：这一列可能是改名了；
+      empty_ok   命中（列在，只是这条样本没记录）-> 只在**空表**时算已知缺失，非空样例里解析不出就是硬失败。
+
     分两桶：不在 missing_ok 里的缺失 = 硬失败；在 missing_ok 里的 = "已登记缺失"，
     照样打印出来并把原因带进 JSON（登记不等于放过 —— tests/test_probe_fixtures.py 要求
     每条登记都有解释，DATA_SOURCES.md 里也得有对应说明）。
@@ -99,18 +108,26 @@ def check_fields(df, e):
     """
     rows, hard, soft = [], [], []
     ok_map = e.get("missing_ok", {}) or {}
+    emp_map = e.get("empty_ok", {}) or {}
     empty = len(df) == 0
     for f in e.get("fields", []):
         try:
             col = AK.resolve(df, f, e["key"])
         except AK.SchemaError:
-            if f in ok_map:
+            if f in emp_map and empty:
+                soft.append({"字段": f, "原因": emp_map[f], "须核对": False,
+                             "接口是否返回空表": True, "登记类型": "empty_ok"})
+            elif f in ok_map:
                 soft.append({"字段": f, "原因": ok_map[f], "须核对": (not empty),
-                             "接口是否返回空表": empty})
+                             "接口是否返回空表": empty, "登记类型": "missing_ok"})
             else:
                 hard.append(f)
             continue
-        rows.append({"字段": f, "列名": col, "口径警告": AK.caveat_for(col)})
+        if f in emp_map:                     # 同一字段只准出一行：两行会让 _probe.json 自相矛盾
+            rows.append({"字段": f, "列名": col, "口径警告": AK.caveat_for(col),
+                         "备注": "登记为 empty_ok：这条样本有记录，列名已实测"})
+        else:
+            rows.append({"字段": f, "列名": col, "口径警告": AK.caveat_for(col)})
     return rows, hard, soft
 
 
@@ -136,6 +153,7 @@ def main() -> int:
     ap.add_argument("--out", default=os.path.join(OUT_DIR, "_probe.json"))
     argv = ap.parse_args()
     os.makedirs(PROBE_DIR, exist_ok=True)
+    os.makedirs(PENDING_DIR, exist_ok=True)
 
     try:
         import akshare as ak
@@ -190,8 +208,12 @@ def main() -> int:
                 log("  %-18s 样本 %s 返回空表 -> 换 %s 再看列名" % (e["key"], code, cands[ci + 1]))
                 continue
             cols = [str(c) for c in df.columns]
-            rows, hard, soft = check_fields(df, e)
-            csv = os.path.join(PROBE_DIR, e["key"] + ".csv")
+            if e.get("pending_probe"):
+                rows, hard, soft = [], [], []
+                csv = os.path.join(PENDING_DIR, e["key"] + ".csv")
+            else:
+                rows, hard, soft = check_fields(df, e)
+                csv = os.path.join(PROBE_DIR, e["key"] + ".csv")
             try:
                 write_sample(df, csv)
             except Exception as wexc:
@@ -204,8 +226,13 @@ def main() -> int:
                         "样例句": df.head(2).to_dict("records"),
                         "样例文件": os.path.relpath(csv, ROOT), "样本代码": code})
             log("  %-18s %-9s shape=%s 必需缺失=%s%s"
-                % (e["key"], "OK", df.shape, hard or "无",
+                % (e["key"], "OK 列名待实测" if e.get("pending_probe") else "OK",
+                   df.shape, hard or ("无（本端点列名未登记，不参与判红）" if e.get("pending_probe") else "无"),
                    ("  已登记缺失=%s" % [s["字段"] for s in soft]) if soft else ""))
+            if e.get("pending_probe"):
+                log("      列名待实测，样例已落 %s：%s" % (os.path.relpath(csv, ROOT), cols[:9]))
+                log("      下一步：把上面这些真实列名写进 ak_io.ALIASES（probe_pending 里的样例不是证据，也不许手抄进 probe/），再删掉这个端点的 pending_probe 并跑 pytest"
+                )
             for s_ in soft:
                 log("      已登记缺失 %s：%s%s" % (s_["字段"], s_["原因"][:70],
                                                  "   <- 接口这次返回了非空表，确认这列是真没有而不是改名了"
@@ -229,7 +256,13 @@ def main() -> int:
     log("  调用异常端点   %s" % (bad or "无"))
     log("  必需字段缺失   %s  <- 这些不修好，akfetch 会在当场抛 SchemaError" % (hard or "无"))
     soft_n = sum(len(v.get("缺失已登记原因", [])) for v in report["端点"].values())
-    log("  已登记缺失     %d 条（每条都得在 ak_io.ENDPOINTS.missing_ok 有原因 + DATA_SOURCES.md 有说明）" % soft_n)
+    log("  已登记缺失     %d 条（每条都得在 ak_io.ENDPOINTS 的 missing_ok/empty_ok 有原因 + DATA_SOURCES.md 有说明）" % soft_n)
+    pending = [k for k, v in report["端点"].items() if v.get("status") == "OK 列名待实测"]
+    if pending:
+        log("  列名待实测     %s  <- 样例在 probe_pending/，实测列名写进 ALIASES 后才能进 akfetch" % ", ".join(pending))
+    stale = [s["字段"] for v in report["端点"].values() for s in v.get("缺失已登记原因", []) if s.get("须核对")]
+    if stale:
+        log("  须核对         %s  <- 接口这次返回了非空表却仍缺登记的那一列：可能不是没有，是改名了" % ", ".join(stale))
     log("  口径警告       %d 条（每条都得在 DATA_SOURCES.md 有对应说明）" % len(warn))
     for k, col, note in warn:
         log("    %-18s 用了 %s：%s" % (k, col, note[:78]))

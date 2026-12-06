@@ -91,13 +91,13 @@ src/w1/metrics.py   IC/ICIR、Newey-West t、Fama-MacBeth、容量、deflated Sh
 src/w1/traps.py     8 条故意写坏的流水线（检测器的靶子）+ 1 条诚实对照
 src/w1/prefixcheck.py 前缀不变性检测（判据 2 的实现）
 src/w1/report.py    口径分流 + markdown 输出 + MANIFEST
-tests/              132 条：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
+tests/              153 条（本机实测 152 passed / 1 skipped）：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例，含「登记不许过期」）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
 reports/real/        真实面板的四页表 + 图（与 selftest/ 由 ReportWriter 强制分流，互不串门）
 ```
 
 ## 已知缺陷
 
-见 `KNOWN_BUGS.md`（36 条，分七类：偏乐观的、口径未知的、统计近似、工程约束、KF 解析层留档、取数操作面、首次接口探测换来的事实）。
+见 `KNOWN_BUGS.md`（40 条，分七类：偏乐观的、口径未知的、统计近似、工程约束、KF 解析层留档、取数操作面、接口探测换来的事实（含东财/上交所限流的分工与「抽签式拒」））
 其中**会改变结论的那 5 条**在 `reports/MEMO.md` 第 6 节，包括一条"不知道怎么测"的：
 akshare 历史行情是否被后续除权重写，我没有独立数据源可交叉验证。
 

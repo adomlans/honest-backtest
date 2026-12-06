@@ -34,13 +34,7 @@ python -X utf8 scripts/preflight.py
 - **卡住**：
   - 看到 `TCP通/HTTP挂` ⇒ 链路被中间设备接管（沙箱/代理黑洞）。先看输出的「代理环境变量」那一行；有 `HTTP_PROXY=...` 就在当前窗口执行 `Remove-Item Env:HTTP_PROXY; Remove-Item Env:HTTPS_PROXY; Remove-Item Env:ALL_PROXY` 后重跑。
   - `所有主机解析到同一个 IP` ⇒ DNS 被改写，换网络（手机热点）再试。
-  - 冒烟挂在 `stock_zh_a_hist` 但网络三项都绿 ⇒ 体检已经替你做了两件事：**重试 3 次**（东财会随机掐连接）
-    和**拿新浪 `stock_zh_a_daily` 做独立对照**。看新增的那一行「冒烟 hist 备用路径(新浪)」：
-    它 `[ OK ]` ⇒ 你出网没问题，是东财这条路/这条请求被拒（akshare 的 UA、参数或临时限流）→
-    隔 10 分钟重跑体检，同时照跑第 1 步 akprobe 的**慢速档**（`--sleep 4 --retries 4`，它会告诉你 20 个端点里坏了哪几个）。
-    2026-12-06 实测正是这一档：`preflight` 关键主机 HTTP 6/6 全通、新浪日历 8797 行、新浪日线 21 行，但 akprobe 20 个端点里 8 个东财端点被掐 ⇒ 结论「有网，是东财拒绝这类请求」，处置 = 慢速 / 换时段 / 换出口，**不是改代码**；
-    它 `[FAIL]` ⇒ 两条独立路径同时挂，优先怀疑本机出网被限（代理/防火墙/杀软/校园网），换手机热点再试。
-    两种情况**都不许**改脚本、改 UA、加代理硬闯 —— 改了以后就没法判断数据是不是被污染过。
+    2026-12-06 两轮实测正是这一档：`preflight` 关键主机 HTTP 6/6 全通、新浪日历 8797 行、新浪日线 21 行，但 akprobe 20 个端点里 8 个每次全拒（`push2his`/`push2`/`datacenter-web` 三条路全拒，`emweb.securities.eastmoney.com` 每次全通）⇒ 结论「有网，是东财拒绝这类请求」，处置 = 慢速 / 换时段 / 换出口，**不是改代码**；
 - 只想查环境不查网：`--offline`（GO 只覆盖离线面）。
 - 耗时：**20 秒以内**。
 
@@ -50,19 +44,24 @@ python -X utf8 scripts/preflight.py
 python -X utf8 scripts/akprobe.py                        # 全 20 个端点，端点之间固定歇 2s
 python -X utf8 scripts/akprobe.py --sleep 4 --retries 4  # 东财掐连接时的慢速档（2026-12-06 用的就是这条）
 python -X utf8 scripts/akprobe.py --only hist_raw st_list --max-codes 3  # 只重测可疑端点，每类最多换 3 个样本代码
+python -X utf8 scripts/akprobe.py --only list_sh_main list_sh_kcb delist_sh --sleep 12 --retries 6  # 上交所全局表：抽签式拒，单独慢速跑到通
+python -X utf8 scripts/akprobe.py --only hist_sina                # 列名待实测的端点：样例落 probe_pending/，不进回归夹具
 ```
 - **该看到**：每个端点一行结论，并且**两类失败分开看**——
   `必需字段缺失` = 真红灯（别名表跟真实接口脱节）。akprobe **没有**临时改列名的开关，故意不给：
   列名解析这件事只有一个真源（`src/w1/ak_io.ALIASES`），在这儿开个口子 = 探测通、装配红，两边对不上；
-  `已登记缺失 N 条` = 端点自己就没这列，`ENDPOINTS[*].missing_ok` 里带了原因，允许通过但会逐条打印；
+  `已登记缺失 N 条（missing_ok/empty_ok）` = 端点自己就没这列（missing_ok），或列在但这条样本没记录（empty_ok）：允许通过但逐条打印，**两种缺的判红方向相反**（图例见 `DATA_SOURCES.md` 第二节）；`列名待实测 N 个` = 挂着 `pending_probe` 的新端点，样例只落 `probe_pending/`，`akfetch` 撞上就退出码 3；`须核对 N 条` = 登记为「这张表没这列」的字段在非空样例里**仍然**解析不出 —— 得人工确认它是真没有还是改名了 （反过来：哪天它突然解析得出了，说明接口改版，pytest 会红，登记必须删）。
   另有 `口径警告 N 条`：解析成功了但命中的列口径可疑（例：退市表只有 `暂停上市日期`、市值列叫 `value`），这些必须同步进 `DATA_SOURCES.md`。
 - **产出**：`data/raw/ak/_probe.json`（含参数、字段解析、必需字段缺失、口径警告）+ `probe/<接口>.csv`。
+  `probe/*.csv` 只在端点**成功**时写：后一轮失败不会覆盖已通过的样例 ⇒ 「先让它通一次、样例常驻」是有意义的第一步。
   这些 csv **同时是 `tests/test_probe_fixtures.py` 的夹具**：列名改版先让 pytest 红，而不是等 akfetch 跑到第 2000 只才炸。
 - **过**：`必需字段缺失` 为空；返回空表的端点（例：600000 从来没配股）只有登记过原因的字段允许缺。
 - **然后必须做**：把实测列名与口径警告抄进 `DATA_SOURCES.md` 第二节（判据 5 真实侧就看这张表）；「拉取时间」只填真正拿到数据那天（探测写 `探测 YYYY-MM-DD`，全量拉完才准写 `全量 YYYY-MM-DD`）。
 - **改了 `ak_io.ALIASES` 或 `ALIAS_CAVEATS` 必须**：重跑 akprobe + `python -X utf8 -m pytest -q`（有一条测试专门盯「代码改了、记录册没改」）。
 - **卡住**：FAIL 的接口**不要自己猜列名**。把 `_probe.json` 里那条的报错原文贴出来（贴给我/贴给模型）；唯一改法是把实测列名写进 `src/w1/ak_io.ALIASES`（候选顺序 = 口径优先级，旁边写清为什么），然后 `pytest` + 重跑 akprobe。唯一存在的临时出口在装配侧：`python scripts/akbuild.py --alias book_value=<真实列名>`，它只用来把已经拉下来的分片先跑通，**用完必须写回 ALIASES**（脚本会提醒）。akshare 每次升级都要重跑第 1 步。
 - 耗时：慢速档 **3-5 分钟**（这就是给风控看的，别嫌慢）。
+- **`列名待实测`（pending_probe）端点的规矩**：`akfetch` 撞上它们直接**拒绝运行，退出码 3**（0 正常 / 2 缺 akshare / 3 列名未实测）。唯一出路四步：`akprobe --only <key>` → 读它打印的真实列名（样例在 `probe_pending/`）→ 写进 `src/w1/ak_io.ALIASES` 并**删掉 `ENDPOINTS` 里的 `pending_probe`** → `pytest`。为什么值得这么麻烦：列名猜错时装配照样能算出一个数且全程不报错，它会一路活到报告里。
+- **红色怎么读**：单轮探测的 FAIL 只说明「这一轮没拿到样例」，不说明「这个端点不可用」—— 上交所三条全局表在同一天两轮里通的**不是同几条**（第 1 轮：主板拒 / 科创板通 / 退市表通；第 2 轮：主板通 / 科创板拒 / 退市表拒）。全局表尤其 `delist_sh` 必须跑到至少通一次。
 
 ## 第 2 步 · 先看计划（dry-run，一个请求都不发）
 
@@ -145,7 +144,7 @@ python -X utf8 run_all.py
 
 ## 第 8 步 · 写你唯一该写的两个文件
 
-- `DATA_SOURCES.md`：把 akprobe 的实测列名、真实拉取时间（`20261207` 这种格式）、每条数据的已知偏差填进表里；状态只能用第二节的词表（`未下载`/`探测通`/`探测拒`/`探测空`/`已入装配`），含糊占位符判据 5 会直接抓到；「拉取时间」列 ≥20 行有日期才算过，但**它只是文档门** —— 真正"已拉"看 `data/raw/ak/<key>/` 分片 + `_registry.json`，拿探测日期糊门 = 造假绿灯。
+- `DATA_SOURCES.md`：把 akprobe 的实测列名、真实拉取时间（`20261207` 这种格式）、每条数据的已知偏差填进表里；状态只能用第二节的词表（`未下载`/`探测通`/`探测拒`/`探测空`/`列名待实测`/`已入装配`），含糊占位符判据 5 会直
 - `reports/MEMO.md`：六段都得有内容（每段 ≥80 字），并且**至少引用 3 个真实产物**（`RUNLOG.md`、`BUILD_REPORT.md`、`reports/real/06_perf_ic.md`、`kf_alignment.md`…）。里面的数字只能从 `RUNLOG.md` / `reports/real/` 里抄，抄完自己搜一遍能不能搜到。
 - `KNOWN_BUGS.md`：这一路上新发现的每一条都要加，尤其：抽样宇宙（若用了 `--sample`）、`--allow-snapshot`、akshare 版本变更、对账不上的那一行。
 

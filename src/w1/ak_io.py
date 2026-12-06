@@ -111,13 +111,25 @@ FUND_COLS = ["code", "period_end", "avail_date", "book_value"]
 # ---------------- 端点清单：akprobe 逐个体检，akfetch 按 scope 拉取 ----------------
 # 函数名与参数已在本机对 akshare 1.18.97 用 hasattr/inspect.signature 实测过（不联网也能验存在性）。
 # 升级 akshare 后先重跑 akprobe，别信这份清单，也别信任何文档。
+#
+# 一个端点的"缺"分三种，处置完全不同，所以三个不同的键（tests/test_probe_fixtures.py 逐条对着真实样例验）：
+#   missing_ok  = 这张表**结构上就没有**这一列（例：上交所两份在市清单没有股本）。登记后，非空样例里
+#                 这一列必须仍然解析不出；哪天解析得出了，说明接口改名了 -> 测试红，登记必须删。
+#   empty_ok    = 列**存在**，但该样本没有记录时接口返回 0 行 0 列（例：600000 从来没配股）。登记后，
+#                 非空样例里这一列必须解析得出；解析不出就是改版了 -> 测试红。
+#   pending_probe = 列名**还没实测**（新登记的备用路径）。akprobe 只把样例落 probe_pending/，
+#                 不进回归夹具也不判红；akfetch 遇到带这个键的端点直接拒绝运行。实测完必须删掉这个键。
 E = dict
 ENDPOINTS: list[dict] = [
     E(key="trade_calendar", func="tool_trade_date_hist_sina", kwargs={}, scope="once",
       fields=["date"], gives="全历史交易日历", pit="是", criterion="日历对齐、样本尾部丢弃"),
     E(key="list_sh_main", func="stock_info_sh_name_code", kwargs={"symbol": "主板A股"}, scope="once",
       fields=["code", "name", "list_date", "shares_total"], gives="沪市主板在市清单",
-      pit="否（今日在市快照，不含退市股）", criterion="判据3 宇宙口径"),
+      pit="否（今日在市快照，不含退市股）", criterion="判据3 宇宙口径",
+      # 2026-12-06 实测：沪市主板清单 1700 只、6 列（证券代码/证券简称/证券全称/公司简称/公司全称/上市日期），
+      # 与科创板同构，同样没有股本 -> 沪市整体拿不到股本，size 的退化路径只剩深市+北交所。
+      missing_ok={"shares_total": "1.18.97 实测沪市主板清单 6 列里没有股本（与科创板同构）："
+                                  "沪市 size 只能走 mv_daily，不许拿别的表的股本凑"}),
     E(key="list_sh_kcb", func="stock_info_sh_name_code", kwargs={"symbol": "科创板"}, scope="once",
       fields=["code", "name", "list_date", "shares_total"], gives="科创板在市清单",
       pit="否", criterion="判据3",
@@ -152,6 +164,15 @@ ENDPOINTS: list[dict] = [
       kwargs={"symbol": "<code>", "period": "daily", "start_date": "<start>", "end_date": "<end>",
               "adjust": "qfq"}, scope="per_code", fields=["date", "close"],
       gives="厂商前复权：只存档做反例，禁止进流水线", pit="否（交付即被未来改写）", criterion="判据2 溯源门反例"),
+    # 2026-12-06：东财 hist_raw/hfq/qfq 两轮探测（第二轮 --sleep 4 --retries 4，每端点试 5 次）全被拒，
+    # 而新浪这条路 preflight 每次都能返回 21 行 => 它是日线唯一在这台机器上验证过可达的来源。
+    # 但它的列名**还没实测**（只有行数），所以挂 pending_probe：akprobe 会把样例落到 probe_pending/，
+    # 不进回归夹具、不判红；实测完把真实列名写进 ALIASES 并删掉 pending_probe，才准进 akfetch。
+    E(key="hist_sina", func="stock_zh_a_daily",
+      kwargs={"symbol": "<mkt+code>", "start_date": "<start>", "end_date": "<end>", "adjust": ""},
+      scope="per_code", fields=["date", "close", "volume", "open", "high", "low", "amount"],
+      gives="新浪不复权日线（东财 hist 被拒时的第二路径；列名待实测）", pit="是",
+      criterion="判据2 价格口径的备用路径", pending_probe=True),
     E(key="dividend", func="stock_fhps_detail_em", kwargs={"symbol": "<code>"}, scope="per_code",
       fields=["ex_date", "cash_per_share", "bonus_per_share", "announce_date"],
       gives="东财分红送配：除权除息日 + 每10股派息/送转", pit="是", criterion="判据2 TR 指数、除权参考价"),
@@ -162,9 +183,14 @@ ENDPOINTS: list[dict] = [
     E(key="allotment_sina", func="stock_history_dividend_detail",
       kwargs={"symbol": "<code>", "indicator": "配股"}, scope="per_code",
       fields=["ex_date"], gives="配股（配股价+配股比例进除权参考价）", pit="是", criterion="判据2 除权参考价",
-      # 2026-12-06 实测：样本 600000 无配股记录，接口返回 0 行 0 列 -> 列名未知。
-      # 只在"返回空表"时算已知缺失（akprobe.check_fields 里钉着）；一旦拿到非空表就必须解析得出。
-      missing_ok={"ex_date": "样本无配股记录时接口返回 0 列，列名未知：akprobe 会换样本代码再探，探到之前不许装配配股"}),
+      # 2026-12-06 实测（样本换到 000001 才拿到列名，600000 从来没有配股）：
+      #   公告日期/配股方案/配股价格/基准股本/除权日/股权登记日/缴款起始日/缴款终止日/配股上市日/募集资金合计
+      # ex_date 认「除权日」。没有记录的股票仍返回 0 行 0 列 —— 那是"没有记录"，不是"没有这一列"，
+      # 所以记 empty_ok 而不是 missing_ok（两种缺失的处置完全不同，见本段开头）。
+      # 配股方案/配股价格 的口径还没核实（是不是"每 10 股配 X 股"、价格是不是发行价），
+      # 没核实之前只拉不装配：除权参考价要用 (前收盘 + 配股价 x 配股比例) / (1 + 配股比例) 逐条手工对一次。
+      empty_ok={"ex_date": "无配股记录的股票接口返回 0 行 0 列（实测 600000）；列名已在 000001 上实测，"
+                           "所以这里登记的是「这次样本没记录」，不是「没有这一列」"}),
     E(key="balance_sheet", func="stock_balance_sheet_by_report_em", kwargs={"symbol": "<MKT+code>"},
       scope="per_code", fields=["code", "period_end", "announce_date", "book_value"],
       gives="资产负债表按报告期：账面权益 + 公告日(B/M 的 PIT 来源)", pit="是（以公告日为准）",

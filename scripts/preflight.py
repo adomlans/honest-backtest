@@ -152,12 +152,16 @@ def _smoke_calendar(ak, AK, today=None) -> dict:
             "recent30": sum(1 for d in le if (today - _dt.date.fromisoformat(d)).days <= 30)}
 
 
-def _smoke_hist_sina(ak, code="sh600000") -> int:
+def _smoke_hist_sina(ak, code="sh600000"):
     """第二条独立路径（新浪，不同厂商不同域名）：用来把「东财拒了这条请求」和
-    「本机出网根本不行」分开。没有对照，一个 ConnectionError 是没法归因的。"""
+    「本机出网根本不行」分开。没有对照，一个 ConnectionError 是没法归因的。
+
+    返回 (行数, 列名)：东财 hist 长期被拒时，这条路迟早要当主源用，列名得先有记录（不猜）。
+    """
     end = _dt.date.today().strftime("%Y%m%d")
     start = (_dt.date.today() - _dt.timedelta(days=30)).strftime("%Y%m%d")
-    return len(ak.stock_zh_a_daily(symbol=code, start_date=start, end_date=end, adjust=""))
+    df = ak.stock_zh_a_daily(symbol=code, start_date=start, end_date=end, adjust="")
+    return len(df), [str(c) for c in df.columns]
 
 
 def _smoke_hist(ak, AK, code="600000"):
@@ -340,10 +344,11 @@ def main() -> int:
                 emit("冒烟 hist_raw", False, "东财 stock_zh_a_hist：%s | 试了 %d 次"
                      % (" || ".join(att), len(att)))
                 try:
-                    n2 = _retry(lambda: _smoke_hist_sina(ak))
+                    n2, cols2 = _retry(lambda: _smoke_hist_sina(ak))
                     emit("冒烟 hist 备用路径(新浪)", True,
                          "stock_zh_a_daily sh600000 返回 %d 行 -> 本机出网没问题；是东财这条路被拒"
-                         "（akshare 的 UA/参数或临时限流），不是你没网" % n2, level="warn")
+                         "（akshare 的 UA/参数或临时限流），不是你没网；列名=%s"
+                         % (n2, ",".join(cols2)), level="warn")
                 except Exception as exc2:
                     emit("冒烟 hist 备用路径(新浪)", False,
                          "新浪这条路也抛 %s: %s -> 两条独立数据路径同时挂，优先怀疑本机出网被限"

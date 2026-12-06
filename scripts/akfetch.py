@@ -11,6 +11,9 @@
     python scripts/akfetch.py --codes-file my_codes.txt                    # 自定义宇宙
 
 纪律：一个文件只写一次；要重拉加 --overwrite（并会提醒你必须重跑 run_all.py --register）。
+列名还没实测的端点（ENDPOINTS 里挂着 pending_probe）拒绝运行：退出码 3。
+
+退出码：0 正常 / 2 缺 akshare / 3 端点列名未实测（先跑 akprobe）。
 """
 from __future__ import annotations
 
@@ -127,8 +130,9 @@ def main() -> int:
     ap.add_argument("--sample-seed", default="w1-universe-v1",
                     help="抽样种子（字符串种子，换机器可复现）；抽中的名单写进 _universe_sample.json 供审计")
     ap.add_argument("--only", nargs="*", default=None)
-    ap.add_argument("--skip", nargs="*", default=["hist_qfq", "allotment_sina", "mv_daily", "index_cons"],
-                    help="默认跳过：前复权只存档不必需、配股/百度市值慢、指数成分不是宇宙")
+    ap.add_argument("--skip", nargs="*",
+                    default=["hist_qfq", "hist_sina", "allotment_sina", "mv_daily", "index_cons"],
+                    help="默认跳过：前复权只存档不必需、hist_sina 列名待实测、配股/百度市值慢、指数成分不是宇宙")
     ap.add_argument("--sleep", type=float, default=0.6, help="每次调用后的最小间隔（秒）")
     ap.add_argument("--retries", type=int, default=2)
     ap.add_argument("--overwrite", action="store_true")
@@ -146,6 +150,13 @@ def main() -> int:
             if (not argv.only or e["key"] in argv.only) and e["key"] not in (argv.skip or [])]
     if "hist_qfq" in [e["key"] for e in keys]:
         log("注意：hist_qfq 只是反面教材存档，不参与装配；不需要就 --skip hist_qfq")
+    pend = [e["key"] for e in keys if e.get("pending_probe")]
+    if pend:
+        log("拒绝运行：这些端点的列名**还没实测**（ENDPOINTS 里挂着 pending_probe）：%s" % ", ".join(pend))
+        log("  先跑：python scripts/akprobe.py --only %s   （样例落 data/raw/ak/probe_pending/）" % " ".join(pend))
+        log("  然后把真实列名写进 src/w1/ak_io.ALIASES + 删掉 pending_probe + 跑 pytest。")
+        log("  为什么不让先拉：列名猜错时装配照样能跑出一个数，而且没人报错 —— 那是最贵的一类错。")
+        return 3
     os.makedirs(OUT, exist_ok=True)
     failures = json.load(open(FAIL_PATH, encoding="utf-8")) if os.path.exists(FAIL_PATH) else []
     failures = [f for f in failures if not (f["key"] in [e["key"] for e in keys])]
@@ -189,6 +200,9 @@ def main() -> int:
                 kw[k] = str(code).zfill(6)
             elif v == "<MKT+code>":
                 kw[k] = ("SH" if str(code).startswith("6") else "SZ") + str(code).zfill(6)
+            elif v == "<mkt+code>":       # 新浪日线路径：小写市场前缀
+                c = str(code).zfill(6)
+                kw[k] = ("sh" if c[0] == "6" else "sz" if c[0] in "03" else "bj") + c
             elif v == "<start>":
                 kw[k] = argv.start
             elif v == "<end>":
