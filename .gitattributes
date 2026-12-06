@@ -1,0 +1,8 @@
+# 换机器时别让我写的文件被 CRLF 改写（生成物里有逐行比对的断言）
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.png binary
+*.parquet binary
+*.zip binary

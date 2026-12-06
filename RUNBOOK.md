@@ -1,0 +1,177 @@
+# RUNBOOK · 一步一步怎么把真实数据跑出来
+
+这份文件是写给"明天早上坐到电脑前的你"的。每一步都有：**命令 / 屏幕上该看到什么 / 产出什么文件 / 算不算过 / 卡住怎么办 / 要花多久**。
+照抄命令，别自己发明命令。
+
+## 开工前的三条硬规矩
+
+1. **不许改判据阈值**。`kfalign_run.py --corr/--bp/--beta`、`run_all.py` 里的成本档位，都是给机器读的验收线。改线 = 项目作废。
+2. **不许手填数字**。`reports/STATUS.md`、`reports/RUNLOG.md`、`reports/real/*.md`、`data/processed/BUILD_REPORT.md` 里的数字全部由脚本产出。你只允许往 `DATA_SOURCES.md`、`KNOWN_BUGS.md`、`reports/MEMO.md` 里写字。
+3. **不许跳过 BUILD_REPORT.md 的抽查**（第 5 步）。装配报告里"是/否"是脚本自己填的，脚本不知道自己对不对——所以那三行必须人工看一眼。
+
+## 开工前的四个坑（都踩过，别再踩）
+
+第一条是这台机器上的环境坑（最容易让你白跑一晚上），后三条是 PowerShell 的语法坑。
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| 明明装过 pandas，跑起来却说 `No module named pytest`，或 pandas 版本对不上 | 这台机器 PATH 上有 **5 个 `python.exe`**，默认 `python` 解析到 `C:\Python314`（第二顺位才是 anaconda），装了依赖的是 anaconda 那个 | 第 0 步体检的「解释器」一行必须是 `C:\Users\lenovo\anaconda3\python.exe`；不是就把本文所有 `python` 换成完整路径 `& C:\Users\lenovo\anaconda3\python.exe` |
+| `--codes 000001,600000` 报「代码 '1' 解析不出 6 位数字代码」 | PowerShell 把逗号当数组、`000001` 被当数字变成 1 | 加引号：`--codes "000001,600000"`，或改用 `--codes-file` |
+| `Get-Content README.md` 满屏乱码 | PS 默认按 GBK 解 UTF-8 文件 | 用 VS Code 打开，或 `Get-Content -Encoding UTF8 <文件>` |
+| 长命令里嵌引号就炸 | PS 的引号转义规则 | 一律 `python -X utf8 脚本名 --参数`，别套 `python -c "..."` |
+
+另外：pytest 必须带 `-p no:cacheprovider`（已写进 `pyproject.toml` 的 addopts，别绕）；本机 `%TEMP%` 不可写，测试临时目录在仓库内 `_pytest_tmp/`。
+
+## 第 0 步 · 体检（GO / NO-GO）
+
+```
+python -X utf8 scripts/preflight.py
+```
+- **该看到**：`判定：GO：依赖/路径/网络/akshare 冒烟 全部通过`，最后一行 `RC=0`。
+  **顺手看「解释器」那一行**：必须是 `C:\Users\lenovo\anaconda3\python.exe`。它下面还会打印 PATH 上另外几个 python——那些一个都不许用（`run_all.py` 用当前解释器起 pytest 子进程，混用必出假红）。
+- **产出**：`data/raw/ak/_preflight.json`（机读，含每个主机的 DNS/TCP/HTTPS 结果与解析到的 IP）。
+- **过**：退出码 0。**退出码不是 0 就别往下走**，1 = 网络或 akshare 冒烟不通，2 = 依赖缺件。
+- **卡住**：
+  - 看到 `TCP通/HTTP挂` ⇒ 链路被中间设备接管（沙箱/代理黑洞）。先看输出的「代理环境变量」那一行；有 `HTTP_PROXY=...` 就在当前窗口执行 `Remove-Item Env:HTTP_PROXY; Remove-Item Env:HTTPS_PROXY; Remove-Item Env:ALL_PROXY` 后重跑。
+  - `所有主机解析到同一个 IP` ⇒ DNS 被改写，换网络（手机热点）再试。
+  - 冒烟挂在 `stock_zh_a_hist` 但网络三项都绿 ⇒ 体检已经替你做了两件事：**重试 3 次**（东财会随机掐连接）
+    和**拿新浪 `stock_zh_a_daily` 做独立对照**。看新增的那一行「冒烟 hist 备用路径(新浪)」：
+    它 `[ OK ]` ⇒ 你出网没问题，是东财这条路/这条请求被拒（akshare 的 UA、参数或临时限流）→
+    隔 10 分钟重跑体检，同时照跑第 1 步 akprobe 的**慢速档**（`--sleep 4 --retries 4`，它会告诉你 20 个端点里坏了哪几个）。
+    2026-12-06 实测正是这一档：`preflight` 关键主机 HTTP 6/6 全通、新浪日历 8797 行、新浪日线 21 行，但 akprobe 20 个端点里 8 个东财端点被掐 ⇒ 结论「有网，是东财拒绝这类请求」，处置 = 慢速 / 换时段 / 换出口，**不是改代码**；
+    它 `[FAIL]` ⇒ 两条独立路径同时挂，优先怀疑本机出网被限（代理/防火墙/杀软/校园网），换手机热点再试。
+    两种情况**都不许**改脚本、改 UA、加代理硬闯 —— 改了以后就没法判断数据是不是被污染过。
+- 只想查环境不查网：`--offline`（GO 只覆盖离线面）。
+- 耗时：**20 秒以内**。
+
+## 第 1 步 · 实测接口列名（akprobe）
+
+```
+python -X utf8 scripts/akprobe.py                        # 全 20 个端点，端点之间固定歇 2s
+python -X utf8 scripts/akprobe.py --sleep 4 --retries 4  # 东财掐连接时的慢速档（2026-12-06 用的就是这条）
+python -X utf8 scripts/akprobe.py --only hist_raw st_list --max-codes 3  # 只重测可疑端点，每类最多换 3 个样本代码
+```
+- **该看到**：每个端点一行结论，并且**两类失败分开看**——
+  `必需字段缺失` = 真红灯（别名表跟真实接口脱节）。akprobe **没有**临时改列名的开关，故意不给：
+  列名解析这件事只有一个真源（`src/w1/ak_io.ALIASES`），在这儿开个口子 = 探测通、装配红，两边对不上；
+  `已登记缺失 N 条` = 端点自己就没这列，`ENDPOINTS[*].missing_ok` 里带了原因，允许通过但会逐条打印；
+  另有 `口径警告 N 条`：解析成功了但命中的列口径可疑（例：退市表只有 `暂停上市日期`、市值列叫 `value`），这些必须同步进 `DATA_SOURCES.md`。
+- **产出**：`data/raw/ak/_probe.json`（含参数、字段解析、必需字段缺失、口径警告）+ `probe/<接口>.csv`。
+  这些 csv **同时是 `tests/test_probe_fixtures.py` 的夹具**：列名改版先让 pytest 红，而不是等 akfetch 跑到第 2000 只才炸。
+- **过**：`必需字段缺失` 为空；返回空表的端点（例：600000 从来没配股）只有登记过原因的字段允许缺。
+- **然后必须做**：把实测列名与口径警告抄进 `DATA_SOURCES.md` 第二节（判据 5 真实侧就看这张表）；「拉取时间」只填真正拿到数据那天（探测写 `探测 YYYY-MM-DD`，全量拉完才准写 `全量 YYYY-MM-DD`）。
+- **改了 `ak_io.ALIASES` 或 `ALIAS_CAVEATS` 必须**：重跑 akprobe + `python -X utf8 -m pytest -q`（有一条测试专门盯「代码改了、记录册没改」）。
+- **卡住**：FAIL 的接口**不要自己猜列名**。把 `_probe.json` 里那条的报错原文贴出来（贴给我/贴给模型）；唯一改法是把实测列名写进 `src/w1/ak_io.ALIASES`（候选顺序 = 口径优先级，旁边写清为什么），然后 `pytest` + 重跑 akprobe。唯一存在的临时出口在装配侧：`python scripts/akbuild.py --alias book_value=<真实列名>`，它只用来把已经拉下来的分片先跑通，**用完必须写回 ALIASES**（脚本会提醒）。akshare 每次升级都要重跑第 1 步。
+- 耗时：慢速档 **3-5 分钟**（这就是给风控看的，别嫌慢）。
+
+## 第 2 步 · 先看计划（dry-run，一个请求都不发）
+
+```
+python -X utf8 scripts/akfetch.py --dry-run
+```
+- **该看到**：
+  `宇宙 = N 只`、`本次参与端点 16 个`、`跳过端点 ...`、`全局表：共 9 张，已存在 X 张，本次待发 9-X 张`、
+  `逐只：共 N 只 x 5 类 = 5N 格；已存在将跳过 Y 格；本次待发 Z 次请求`、`估算 >= M 分钟（这是下限，不是预测）`。
+- **过**：`Z` 和你愿意花的时间匹配。第一次跑时宇宙会是 0（在市/退市清单还没拉），这是正常的——全局表跑完再 dry-run 一次就有 N 了。
+- 耗时：10 秒。
+
+## 第 3 步 · 冒样（只拉 30 只，把链路打通）
+
+```
+python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --limit 30
+python -X utf8 scripts/akfetch.py --dry-run          # 再看一眼：Z 应该接近 0（已存在的都跳过）
+```
+- **该看到**：逐只 `hist_raw/hist_hfq/dividend/...` 写分片，末尾有统计行；没有大面积 `SchemaError`。
+- **产出**：`data/raw/ak/<端点key>/*.parquet`。
+- **过**：`--dry-run` 显示待发请求数远小于第 2 步；且下面这条不报错：
+  `python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231 --limit 30 --allow-snapshot`
+  （这一步只是验证装配代码能吃 parquet；`--allow-snapshot` 出来的东西**不许当结论**，因为宇宙是今日快照。）
+- 耗时：**3-6 分钟**。
+
+## 第 4 步 · 正式拉取（选一条路，别两条都要）
+
+宇宙 = 沪主板 + 科创板 + 深主板/创业板 + 北交所 + 退市清单 ≈ **5000-5500 只**，每只 5 类数据（不复权日线 / 后复权日线 / 东财分红 / 新浪分红 / 资产负债表）≈ **2.5-2.7 万次调用**，每次 sleep 0.6s + 退避余量 1.6x。
+
+| 方案 | 命令 | 预计 | 结论口径 |
+|---|---|---|---|
+| A 全宇宙（推荐） | `python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231` | **6.5-7.5 小时**（可断点续） | 最干净，可以做事后检验 |
+| B 随机抽样 800 只 | `python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --sample 800` | **65-80 分钟** | 结论只在抽样宇宙内成立，必须在 `KNOWN_BUGS.md` 里写一条 |
+| C `--limit 800` | —— | —— | **禁止**。`--limit` 是按代码排序截断，800 只全是深市主板，是有偏样本 |
+
+- **断点续跑**：`Ctrl+C` 或断网之后，**重跑同一条命令即可**，已存在的分片自动跳过（`--dry-run` 会显示还剩多少格）。只有 `--overwrite` 才会重来。
+- **抽样名单会被记下来**：`--sample` 会把种子（默认 `w1-universe-v1`）、抽中名单、全宇宙只数与 sha256 前 12 位写进 `data/raw/ak/_universe_sample.json`。这是给别人复查用的，不许手改。
+- **过**：再跑一次 `--dry-run`，`本次待发` 应该 ≈ 0；`data/raw/ak/hist_raw` 里的分片数 ≥ 宇宙只数的 90%。
+- 中途别 sleep 电脑；下载失败的分片会记在日志里，最后统一重跑一次命令补。
+
+## 第 5 步 · 装配 + 三行人工抽查
+
+```
+python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231
+```
+- **产出**：`data/processed/panel.pkl` + `data/processed/BUILD_REPORT.md`。
+- **必须人工看 BUILD_REPORT.md 的这三行**（脚本自己填的值，脚本不知道对错）：
+
+| 行 | 该看到 | 看不到怎么办 |
+|---|---|---|
+| `诚实流水线可跑通` | `是`，且 mom 覆盖率 >70% | 把「说明」列的异常原文抄进 `KNOWN_BUGS.md`，然后修或删因子 |
+| `自算TR vs 厂商后复权` | `clean=True`（逐日对账在容差内） | `clean=False` = 分红/送配/除权参考价口径有一处错。**不许调容差**，去查具体标的 |
+| 分红相关行（`cash_div_scale` / 分红行数） | 抽查 3 只：去东方财富 F10 找一次除权除息，手算 `每10股派息/10` 与面板里的单日分红对得上 | 对不上就把 `--cash-scale` 记进 KNOWN_BUGS 并查是不是"每10股 vs 每1股" |
+
+- **另外两处不许忽略**：`行业分类是否PIT = 否`（今日快照，别拿它做历史行业中性化还不自知）；`厂商前复权列处置 = 已判定为前复权并被拒绝`（这条出现是好事）。
+- 耗时：**5-15 分钟**（几千个 parquet 读入 + 面板装配）。
+
+## 第 6 步 · 一键复现（这一步会自动产出真实口径的报告）
+
+```
+python -X utf8 run_all.py
+```
+- **该看到**：
+  - `3/5 A 股真实数据回测` 这一段里 `real_backtest [PASS]`，随后 4 页真实报告写到 `reports/real/`；
+  - 末尾 `结论：代码/测试侧达成 6/7；真实数据侧未达成判据 = [...]`。
+- **产出**：`reports/STATUS.md`（两列状态，机器推导）、`reports/real/{03_survivorship,04_costs,05_execution_lag,06_perf_ic}.md`、`reports/real/fig/fig1_real.png`、`reports/MANIFEST.md`（每个产物的 sha256）、`reports/TESTLOG.md`、`reports/RUNLOG.md`（控制台原文；头部记了完整命令行与退出码——挂着 `--skip-real` 会留痕）。
+- **过**：第 3/4/6 项从 FAIL 变 PASS。此时你还差 1（KF）、5（DATA_SOURCES 没填完）、7（MEMO 没写）。
+- **真实数据变慢时**：`--skip-real` 只跑合成自检（约 90 秒），但它把真实数据侧一律按未达成记——不许为了"看着绿"长期用它。
+- **某页 `[FAIL] 真实口径有一页算不出来`**：把那一行的异常原文（类型名 + 前 200 字）抄进 `KNOWN_BUGS.md`，不要跳过它。
+
+## 第 7 步 · 判据 1：Ken French 对齐（全程离线，卡的是耐心）
+
+1. 到 `https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html` 下载 7 个 zip（3/5 因子 日度+月度、`10_Portfolios_Prior_12_2`、`25_Portfolios_ME_BE_5x5`、`MF_dates`、Time Series Breakoffs），**原样**放进 `data/raw/kf/`（不许解压后改名）。
+2. `python -X utf8 run_all.py --register` → 给 `data/raw/**` 记 sha256（此后改一个字节都会被 stage1 抓到）。
+3. `python -X utf8 scripts/kfalign_run.py --list` → 打印 zip 里的**真实表名** + 一段可粘贴的「对齐」声明。
+4. 把那段粘进 `data/raw/kf/_layout.json`，然后**逐字符核对**表名/列名/轴向；5x5 表必须在 `列标签` 里显式声明 `维度1/维度2/主序`（两种排布从表头分不出来，猜错 = 因子含义整体错位但相关系数照样 0.9x）。
+5. `python -X utf8 scripts/kfalign_run.py` → 产出 `reports/kf_alignment.md`，退出码即判定；再 `python -X utf8 run_all.py` 让状态落进 STATUS。
+- **过**：corr > 0.999 且月均差 < 5bp 且 beta≈1。对不齐时**先怀疑口径**（月末取样、RF 扣法、 formation 期跳月、NYSE 破断点），别调阈值。
+- 耗时：下载 30-60 分钟（看网络），跑 <1 分钟。
+
+## 第 8 步 · 写你唯一该写的两个文件
+
+- `DATA_SOURCES.md`：把 akprobe 的实测列名、真实拉取时间（`20261207` 这种格式）、每条数据的已知偏差填进表里；状态只能用第二节的词表（`未下载`/`探测通`/`探测拒`/`探测空`/`已入装配`），含糊占位符判据 5 会直接抓到；「拉取时间」列 ≥20 行有日期才算过，但**它只是文档门** —— 真正"已拉"看 `data/raw/ak/<key>/` 分片 + `_registry.json`，拿探测日期糊门 = 造假绿灯。
+- `reports/MEMO.md`：六段都得有内容（每段 ≥80 字），并且**至少引用 3 个真实产物**（`RUNLOG.md`、`BUILD_REPORT.md`、`reports/real/06_perf_ic.md`、`kf_alignment.md`…）。里面的数字只能从 `RUNLOG.md` / `reports/real/` 里抄，抄完自己搜一遍能不能搜到。
+- `KNOWN_BUGS.md`：这一路上新发现的每一条都要加，尤其：抽样宇宙（若用了 `--sample`）、`--allow-snapshot`、akshare 版本变更、对账不上的那一行。
+
+## 第 9 步 · 提交（现在一个 commit 都没有）
+
+```
+git config user.name "你的名字"
+git config user.email "你的邮箱"
+git add -A
+git commit -m "honest-backtest: 真实数据侧（判据 3/4/6/7）+ 抽样与体检脚本"
+git branch -M main
+git remote add origin https://github.com/<你的ID>/honest-backtest.git
+git push -u origin main
+```
+- 大文件：`data/raw/**/*.parquet` 与 `panel.pkl` 已在 `.gitignore` 里（数据不入库，入库的是**取数脚本 + 登记表 + 报告**）。`reports/` 全部入库。
+- 每次重跑 `run_all.py` 之后，把 `RUNLOG.md` 一起提交（README/MEMO 里的每个数字都必须能在 RUNLOG 里搜到）。
+
+## 总耗时预算
+
+| 阶段 | 时间 |
+|---|---|
+| 0-3 步（体检/探测/冒样） | **约 1 小时** |
+| 4 步（全宇宙 A / 抽样 B） | **7 小时 / 1.2 小时** |
+| 5-6 步（装配 + run_all） | **0.5 小时** |
+| 7 步（KF 七个 zip + 对齐） | **1-2 小时** |
+| 8-9 步（写文档 + 提交） | **2-3 小时** |
+| 合计 | **约 12 小时**（抽样路线约 6 小时） |
+
+一次做完，之后不再动它。判据 1 是唯一可能反复的（口径核对不是一遍就能过）。

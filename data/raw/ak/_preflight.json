@@ -1,0 +1,218 @@
+{
+ "at": "2026-12-06T15:32:28",
+ "argv": [],
+ "rc": 1,
+ "verdict": "NO-GO：先修网络/冒烟，别开 akfetch",
+ "checks": [
+  {
+   "check": "解释器",
+   "ok": true,
+   "detail": "3.13.5 @ C:\\Users\\lenovo\\anaconda3\\python.exe（需 >= 3.10）",
+   "level": "crit"
+  },
+  {
+   "check": "stdout 编码",
+   "ok": null,
+   "detail": "utf-8",
+   "level": "warn"
+  },
+  {
+   "check": "依赖 pandas",
+   "ok": true,
+   "detail": "2.2.3（要求 >= 2.1）",
+   "level": "crit"
+  },
+  {
+   "check": "依赖 numpy",
+   "ok": true,
+   "detail": "2.1.3（要求 >= 1.26）",
+   "level": "crit"
+  },
+  {
+   "check": "依赖 pyarrow",
+   "ok": true,
+   "detail": "19.0.0（要求 >= 14.0）",
+   "level": "crit"
+  },
+  {
+   "check": "依赖 akshare",
+   "ok": true,
+   "detail": "1.18.97（要求 >= 1.12）",
+   "level": "crit"
+  },
+  {
+   "check": "依赖 pytest",
+   "ok": true,
+   "detail": "8.3.4（要求 >= 7）",
+   "level": "crit"
+  },
+  {
+   "check": "解释器身份",
+   "ok": true,
+   "detail": "跑我的就是这个：C:\\Users\\lenovo\\anaconda3\\python.exe；PATH 上另有 4 个 python -> 本文档全部命令必须用同一个解释器，混用必假红：C:\\Python314\\python.exe; C:\\Users\\lenovo\\AppData\\Local\\Programs\\Python\\Python311\\python.exe; C:\\Users\\lenovo\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe; C:\\Users\\lenovo\\AppData\\Local\\Microsoft\\WindowsApps\\python3.exe",
+   "level": "warn"
+  },
+  {
+   "check": "可写 data/raw/ak",
+   "ok": true,
+   "detail": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data/raw/ak",
+   "level": "crit"
+  },
+  {
+   "check": "可写 data/raw/kf",
+   "ok": true,
+   "detail": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data/raw/kf",
+   "level": "crit"
+  },
+  {
+   "check": "可写 data/processed",
+   "ok": true,
+   "detail": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data/processed",
+   "level": "crit"
+  },
+  {
+   "check": "可写 reports",
+   "ok": true,
+   "detail": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\reports",
+   "level": "crit"
+  },
+  {
+   "check": "磁盘余量",
+   "ok": true,
+   "detail": "余 97.7 GB（全量 ≈ 5400 只 x 5 类分片，留 3.0 GB 以上）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 push2his.eastmoney.com",
+   "ok": true,
+   "detail": "DNS通(103.220.167.80)/TCP通/HTTP 404 <- hist_raw / hist_hfq：日线与后复权（判据2 的地基）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 datacenter-web.eastmoney.com",
+   "ok": true,
+   "detail": "DNS通(180.97.214.190)/TCP通/HTTP 200 <- ST 清单、退市清单（判据3 宇宙）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 emweb.securities.eastmoney.com",
+   "ok": true,
+   "detail": "DNS通(221.231.92.64)/TCP通/HTTP 200 <- 分红送配、资产负债表（TR 指数与 B/M 的 PIT）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 finance.sina.com.cn",
+   "ok": true,
+   "detail": "DNS通(221.229.165.151)/TCP通/HTTP 200 <- 交易日历、新浪分红明细（分红两条独立路径之一）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 query.sse.com.cn",
+   "ok": true,
+   "detail": "DNS通(202.122.113.77)/TCP通/HTTP 200 <- 沪市在市清单 + 终止上市清单（判据3）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 www.szse.cn",
+   "ok": true,
+   "detail": "DNS通(59.36.189.138)/TCP通/HTTP 200 <- 深市在市清单 + 终止上市清单（判据3）",
+   "level": "crit"
+  },
+  {
+   "check": "网络 push2.eastmoney.com",
+   "ok": true,
+   "detail": "DNS通(61.129.129.196)/TCP通/HTTP 404 <- 行业板块（默认 --skip，非关键）",
+   "level": "warn"
+  },
+  {
+   "check": "网络 www.csindex.com.cn",
+   "ok": true,
+   "detail": "DNS通(103.251.86.61)/TCP通/HTTP 200 <- 指数成分（默认 --skip，只作容量对照）",
+   "level": "warn"
+  },
+  {
+   "check": "冒烟 trade_calendar",
+   "ok": true,
+   "detail": "8797 行；日历覆盖到 2026-12-31；<= 今天的最后一天 2026-12-04",
+   "level": "crit"
+  },
+  {
+   "check": "冒烟 日历新鲜度",
+   "ok": true,
+   "detail": "今天 - 最近交易日 = 2 天，近 30 天里有 21 个交易日（>21 天 = 接口改版或被限流，先别全量拉）",
+   "level": "warn"
+  },
+  {
+   "check": "冒烟 hist_raw",
+   "ok": false,
+   "detail": "东财 stock_zh_a_hist：第1次 ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response')) || 第2次 ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response')) || 第3次 ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response')) | 试了 3 次",
+   "level": "crit"
+  },
+  {
+   "check": "冒烟 hist 备用路径(新浪)",
+   "ok": true,
+   "detail": "stock_zh_a_daily sh600000 返回 21 行 -> 本机出网没问题；是东财这条路被拒（akshare 的 UA/参数或临时限流），不是你没网",
+   "level": "warn"
+  }
+ ],
+ "network": [
+  {
+   "host": "push2his.eastmoney.com",
+   "dns": true,
+   "ip": "103.220.167.80",
+   "tcp": true,
+   "http": 404,
+   "error": "| HTTP HTTPError Not Found"
+  },
+  {
+   "host": "datacenter-web.eastmoney.com",
+   "dns": true,
+   "ip": "180.97.214.190",
+   "tcp": true,
+   "http": 200
+  },
+  {
+   "host": "emweb.securities.eastmoney.com",
+   "dns": true,
+   "ip": "221.231.92.64",
+   "tcp": true,
+   "http": 200
+  },
+  {
+   "host": "finance.sina.com.cn",
+   "dns": true,
+   "ip": "221.229.165.151",
+   "tcp": true,
+   "http": 200
+  },
+  {
+   "host": "query.sse.com.cn",
+   "dns": true,
+   "ip": "202.122.113.77",
+   "tcp": true,
+   "http": 200
+  },
+  {
+   "host": "www.szse.cn",
+   "dns": true,
+   "ip": "59.36.189.138",
+   "tcp": true,
+   "http": 200
+  },
+  {
+   "host": "push2.eastmoney.com",
+   "dns": true,
+   "ip": "61.129.129.196",
+   "tcp": true,
+   "http": 404,
+   "error": "| HTTP HTTPError Not Found"
+  },
+  {
+   "host": "www.csindex.com.cn",
+   "dns": true,
+   "ip": "103.251.86.61",
+   "tcp": true,
+   "http": 200
+  }
+ ]
+}

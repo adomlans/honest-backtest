@@ -1,0 +1,668 @@
+"""L0.5 · 外部接口层：端点清单 + 列名解析 + 面板装配（纯函数，可离线测试）。
+
+分工是刻意的：
+  scripts/akprobe.py、scripts/akfetch.py 是工程里唯一允许 import akshare 的地方（联网、不可复现）；
+  本模块只负责把"接口原样返回的表"装配成面板 —— 不联网、不 import akshare，因此可离线单元测试。
+
+四条硬规则：
+1) 原始表按接口返回的原样落盘（不改列名、不排序、不去重）；改名只发生在装配阶段；
+2) 列名靠候选表匹配，匹配不上就抛 SchemaError 并把真实列名打出来。禁止"猜一个差不多的列"；
+3) 厂商前复权(qfq)永远进不了流水线：装配时强制过 assert_not_forward_adjusted，只存档不装配；
+4) 宇宙必须带 delist_date。缺退市列直接拒绝装配 —— 幸存者偏差没法事后补救。
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import os
+
+import numpy as np
+import pandas as pd
+
+from . import lag
+from . import prices as PRICES
+from . import universe as UN
+from .calendar import Calendar
+
+
+class SchemaError(RuntimeError):
+    """接口列名与候选表对不上。宁可停下报错，也不许猜列。"""
+
+
+# ---------------- 列名候选表：接口改版时只有这里可以改 ----------------
+# 候选列名全部来自本机 akshare 1.18.97 的实测返回（探测时间 2026-12-06，样例落盘在
+# data/raw/ak/probe/<key>.csv，回归测试 tests/test_probe_fixtures.py 直接吃这些样例）。
+# 顺序 = 优先级：同一张表里同时出现多个候选时，排在前面的才是本项目要的口径 —— 两个实例：
+#   dividend 的 announce_date 认 预案公告日（首次披露）而不是 最新公告日期（方案改过几版之后的日期）；
+#   balance_sheet 的 book_value 认 TOTAL_PARENT_EQUITY（归母）而不是 TOTAL_EQUITY（含少数股东权益）。
+# 口径不等价却不得不共用的，记进 ALIAS_CAVEATS：解析照样通过，但偏差必须出现在报告里。
+ALIASES: dict[str, tuple[str, ...]] = {
+    "date": ("日期", "交易日期", "trade_date", "date", "datetime"),
+    "open": ("开盘", "开盘价", "open"),
+    "high": ("最高", "最高价", "high"),
+    "low": ("最低", "最低价", "low"),
+    "close": ("收盘", "收盘价", "close"),
+    "volume": ("成交量", "vol", "volume"),
+    "amount": ("成交金额", "成交额", "amount"),
+    # 同一件事在 5 个接口里叫 5 个名字。注意 index_cons 同表还有「指数代码」、balance_sheet 同表还有
+    # 「SECUCODE」（形如 600000.SH），都不许当 code 用 —— 所以候选表只列实测确认过的那一列。
+    "code": ("代码", "股票代码", "证券代码", "A股代码", "公司代码", "成分券代码",
+             "SECURITY_CODE", "symbol", "code"),
+    # delist_sh 只有 公司简称、list_sz 只有 A股简称、balance_sheet 只有 SECURITY_NAME_ABBR。
+    "name": ("名称", "股票简称", "股票名称", "证券简称", "A股简称", "简称", "公司简称",
+             "成分券名称", "SECURITY_NAME_ABBR", "name"),
+    "list_date": ("上市日期", "A股上市日期", "上市时间"),
+    # 最后一个候选是妥协项（上交所退市表没有终止上市日期），口径偏差见 ALIAS_CAVEATS。
+    "delist_date": ("退市日期", "终止上市日期", "摘牌日期", "暂停上市日期"),
+    "board": ("板块", "所属板块", "市场", "市场类型"),
+    # 交易所清单的股本单位常见"万股"，换算判据在 membership_frame（中位数 < 1e7 视为万股）。
+    "shares_total": ("总股本", "A股总股本", "A股股本", "总股本(万股)"),
+    "industry": ("行业", "所属行业", "行业名称", "板块名称"),
+    "ex_date": ("除权除息日", "除息日", "除权日"),
+    "cash_per_share": ("现金分红-现金分红比例", "每10股派息", "每10股派息(税前)", "现金分红", "派息", "红利"),
+    # 东财给合成好的"送转总比例"；新浪只有 送股 / 转增 两列，pick 只能取到前者（见 ALIAS_CAVEATS）。
+    "bonus_per_share": ("送转股份-送转总比例", "送转股比例", "每10股送转", "送转", "送股", "转增"),
+    "announce_date": ("公告日期", "预案公告日", "披露日期", "公告日", "NOTICE_DATE"),
+    "period_end": ("报告期", "REPORT_DATE", "报告日", "报告期日期", "截止日期"),
+    "book_value": ("TOTAL_PARENT_EQUITY", "归属于母公司所有者权益合计", "所有者权益(或股东权益)合计",
+                   "股东权益合计", "净资产"),
+    # 百度总市值接口只给 date/value 两列，裸列名 value 排最后：别的表若真有"总市值"列，优先认那个。
+    "total_mv": ("总市值", "总市值(元)", "当日总市值", "value"),
+}
+
+# 命中这些列时口径并不等价：不拦装配（拦了就等于放弃这条数据源），但偏差必须进报告。
+ALIAS_CAVEATS: dict[str, str] = {
+    "暂停上市日期": "上交所退市表只给暂停上市日期：它早于真实摘牌日（暂停到终止通常隔数月以上），"
+                    "退市股会提前离开宇宙 => 幸存者偏差纠正不足，方向偏乐观",
+    "value": "百度总市值只有 date/value 两列、列名不带单位：单位与口径（含不含限售/B 股）必须抽查核对后才能进 size 因子",
+    "送股": "新浪分红把送转拆成 送股/转增 两列，pick 只会取到 送股 => 低估送转；新浪这条只作对账，TR 指数走东财",
+    "TOTAL_PARENT_EQUITY": "东财财务报表是大写英文字段：口径=归属母公司所有者权益合计；含少数股东的 TOTAL_EQUITY 不要用",
+}
+# 故意不进候选表的列（写在这而不是塞回 ALIAS_CAVEATS，因为候选表里根本没有它）：
+#   东财分红的「最新公告日期」= 方案被改过几版之后的最新公告日，拿它当 announce_date 会把 PIT 生效点推后；
+#   东财财报的「TOTAL_EQUITY」= 含少数股东权益，B/M 的分母口径不对。
+# tests/test_probe_fixtures.py 盯住 ALIAS_CAVEATS 与候选表不许有一边过期。
+
+
+def caveat_for(col) -> str:
+    """命中列名 -> 口径警告（无警告返回空串）。体检脚本和装配事实共用这一份措辞。"""
+    return ALIAS_CAVEATS.get(str(col), "")
+
+
+def field_mapping(df: pd.DataFrame, fields, what: str = "") -> list:
+    """逐字段输出 (逻辑字段, 真实列名, 口径警告)；解析不到的列名写"缺"并把原因带出来。
+
+    为什么要有这个函数：DATA_SOURCES.md 的「列名实测」列以前是我手抄的，手抄就会抄错抄旧。
+    从这里生成的话，「用了哪一列、那一列有什么坑」永远是脚本说的。
+    """
+    rows = []
+    for f in fields:
+        try:
+            col = resolve(df, f, what)
+            rows.append({"字段": f, "列名": col, "口径警告": caveat_for(col)})
+        except SchemaError as exc:
+            rows.append({"字段": f, "列名": "缺", "口径警告": str(exc).split(chr(10))[0][:170]})
+    return rows
+
+HIST_FIELDS = ("date", "close", "volume")
+HIST_OPTIONAL = ("open", "high", "low", "amount")
+FUND_COLS = ["code", "period_end", "avail_date", "book_value"]
+
+# ---------------- 端点清单：akprobe 逐个体检，akfetch 按 scope 拉取 ----------------
+# 函数名与参数已在本机对 akshare 1.18.97 用 hasattr/inspect.signature 实测过（不联网也能验存在性）。
+# 升级 akshare 后先重跑 akprobe，别信这份清单，也别信任何文档。
+E = dict
+ENDPOINTS: list[dict] = [
+    E(key="trade_calendar", func="tool_trade_date_hist_sina", kwargs={}, scope="once",
+      fields=["date"], gives="全历史交易日历", pit="是", criterion="日历对齐、样本尾部丢弃"),
+    E(key="list_sh_main", func="stock_info_sh_name_code", kwargs={"symbol": "主板A股"}, scope="once",
+      fields=["code", "name", "list_date", "shares_total"], gives="沪市主板在市清单",
+      pit="否（今日在市快照，不含退市股）", criterion="判据3 宇宙口径"),
+    E(key="list_sh_kcb", func="stock_info_sh_name_code", kwargs={"symbol": "科创板"}, scope="once",
+      fields=["code", "name", "list_date", "shares_total"], gives="科创板在市清单",
+      pit="否", criterion="判据3",
+      # 2026-12-06 实测：科创板清单只有 6 列（证券代码/证券简称/证券全称/公司简称/公司全称/上市日期），
+      # 没有股本列。缺失原因写在这里而不是"顺手标成可选"：市值退化路径要靠 mv_daily。
+      missing_ok={"shares_total": "1.18.97 实测科创板清单 6 列里没有股本：size 走 mv_daily，别用别的表凑"}),
+    E(key="list_sz", func="stock_info_sz_name_code", kwargs={"symbol": "A股列表"}, scope="once",
+      fields=["code", "name", "list_date", "shares_total"], gives="深市在市清单",
+      pit="否", criterion="判据3"),
+    E(key="list_bj", func="stock_info_bj_name_code", kwargs={}, scope="once",
+      fields=["code", "name", "list_date"], gives="北交所在市清单", pit="否", criterion="判据3"),
+    E(key="delist_sh", func="stock_info_sh_delist", kwargs={"symbol": "全部"}, scope="once",
+      fields=["code", "name", "delist_date"], gives="上交所终止上市公司（退市宇宙的关键一块）",
+      pit="是", criterion="判据3 没有这张表就没有诚实宇宙"),
+    E(key="delist_sz", func="stock_info_sz_delist", kwargs={"symbol": "终止上市公司"}, scope="once",
+      fields=["code", "name", "delist_date"], gives="深交所终止上市公司", pit="是", criterion="判据3"),
+    E(key="delisted_em", func="stock_zh_a_stop_em", kwargs={}, scope="once",
+      fields=["code", "name"], gives="东财两网及退市板块（第三只眼，用来交叉核对退市清单完整性）",
+      pit="是", criterion="判据3 交叉核对"),
+    E(key="st_list", func="stock_zh_a_st_em", kwargs={}, scope="once",
+      fields=["code", "name"], gives="风险警示板(ST)清单：涨跌停 5% 的判定输入",
+      pit="否（快照：历史 ST 状态拿不到）", criterion="判据2 可成交性"),
+    E(key="hist_raw", func="stock_zh_a_hist",
+      kwargs={"symbol": "<code>", "period": "daily", "start_date": "<start>", "end_date": "<end>",
+              "adjust": ""}, scope="per_code", fields=["date", "close", "volume", "open", "high", "low", "amount"],
+      gives="不复权日线（涨跌停/停牌/换手率的唯一依据）", pit="是", criterion="判据2 价格口径、判据4 容量"),
+    E(key="hist_hfq", func="stock_zh_a_hist",
+      kwargs={"symbol": "<code>", "period": "daily", "start_date": "<start>", "end_date": "<end>",
+              "adjust": "hfq"}, scope="per_code", fields=["date", "close"],
+      gives="厂商后复权：与自算 TR 指数逐日交叉核对", pit="是", criterion="判据2 复权交叉核对"),
+    E(key="hist_qfq", func="stock_zh_a_hist",
+      kwargs={"symbol": "<code>", "period": "daily", "start_date": "<start>", "end_date": "<end>",
+              "adjust": "qfq"}, scope="per_code", fields=["date", "close"],
+      gives="厂商前复权：只存档做反例，禁止进流水线", pit="否（交付即被未来改写）", criterion="判据2 溯源门反例"),
+    E(key="dividend", func="stock_fhps_detail_em", kwargs={"symbol": "<code>"}, scope="per_code",
+      fields=["ex_date", "cash_per_share", "bonus_per_share", "announce_date"],
+      gives="东财分红送配：除权除息日 + 每10股派息/送转", pit="是", criterion="判据2 TR 指数、除权参考价"),
+    E(key="dividend_sina", func="stock_history_dividend_detail",
+      kwargs={"symbol": "<code>", "indicator": "分红"}, scope="per_code",
+      fields=["ex_date", "cash_per_share", "announce_date"],
+      gives="新浪分红明细：与东财是两条独立路径，用来做分红对账", pit="是", criterion="判据2 交叉核对"),
+    E(key="allotment_sina", func="stock_history_dividend_detail",
+      kwargs={"symbol": "<code>", "indicator": "配股"}, scope="per_code",
+      fields=["ex_date"], gives="配股（配股价+配股比例进除权参考价）", pit="是", criterion="判据2 除权参考价",
+      # 2026-12-06 实测：样本 600000 无配股记录，接口返回 0 行 0 列 -> 列名未知。
+      # 只在"返回空表"时算已知缺失（akprobe.check_fields 里钉着）；一旦拿到非空表就必须解析得出。
+      missing_ok={"ex_date": "样本无配股记录时接口返回 0 列，列名未知：akprobe 会换样本代码再探，探到之前不许装配配股"}),
+    E(key="balance_sheet", func="stock_balance_sheet_by_report_em", kwargs={"symbol": "<MKT+code>"},
+      scope="per_code", fields=["code", "period_end", "announce_date", "book_value"],
+      gives="资产负债表按报告期：账面权益 + 公告日(B/M 的 PIT 来源)", pit="是（以公告日为准）",
+      criterion="判据2 坑3 的正面解法"),
+    E(key="mv_daily", func="stock_zh_valuation_baidu",
+      kwargs={"symbol": "<code>", "indicator": "总市值", "period": "全部"}, scope="per_code",
+      fields=["date", "total_mv"], gives="百度股市通日频总市值（1.18.97 里没有 stock_a_indicator_lg）",
+      pit="是", criterion="size 因子、市值宇宙、容量"),
+    E(key="industry_name_em", func="stock_board_industry_name_em", kwargs={}, scope="industry",
+      fields=["industry"], gives="东财行业板块名称列表（成分接口的前置）", pit="否", criterion="行业中性化"),
+    E(key="industry_cons_em", func="stock_board_industry_cons_em", kwargs={"symbol": "<行业名>"},
+      scope="industry", fields=["code", "name", "industry"], gives="东财行业成分（今日快照）",
+      pit="否", criterion="行业中性化 —— 非 PIT，必须写进 KNOWN_BUGS"),
+    E(key="index_cons", func="index_stock_cons_csindex", kwargs={"symbol": "000300"}, scope="once",
+      fields=["code", "name"], gives="中证指数成分（快照，只作容量对照，不许当宇宙）",
+      pit="否", criterion="反例：用指数成分做历史宇宙 = 判据3 违规"),
+]
+
+# 存在性未知：akshare 版本间增删频繁，akprobe 负责实测并记录，不许照抄文档
+CANDIDATE_FUNCS = [
+    "stock_zh_a_stop_em", "stock_zh_a_st_em", "stock_zh_a_spot_em", "stock_zh_a_hist",
+    "stock_zh_a_daily", "stock_zh_a_hist_tx", "stock_individual_info_em",
+    "stock_info_sh_name_code", "stock_info_sz_name_code", "stock_info_bj_name_code",
+    "stock_info_sh_delist", "stock_info_sz_delist", "stock_a_indicator_lg",
+    "stock_fhps_detail_em", "stock_history_dividend_detail", "stock_zh_a_disclosure_report_cninfo",
+    "stock_financial_analysis_indicator", "stock_board_industry_name_em",
+    "stock_board_industry_cons_em", "index_stock_cons_csindex", "index_stock_cons",
+    "tool_trade_date_hist_sina",
+]
+
+
+_BOARD_KEYS = (("创业板", "创业板"), ("科创板", "科创板"), ("北交", "北交所"), ("北证", "北交所"),
+               ("主板", "主板"), ("沪市", "主板"), ("深市", "主板"))
+
+
+def canon_board(x, code=None) -> str:
+    """把接口里的"沪市主板A股"这类串归一到 LIMIT_PCT 认的四个名字。判错=涨跌停判错。"""
+    s = str(x)
+    for key, val in _BOARD_KEYS:
+        if key in s:
+            return val
+    if code is not None:
+        return board_of(code)
+    raise SchemaError("板块 " + repr(x) + " 归一失败，只能认 " + "/".join(sorted({v for _, v in _BOARD_KEYS})))
+
+
+def board_of(code: str) -> str:
+    """按代码前缀判板块。板块决定涨跌停幅度，判错=可成交性掩码判错。"""
+    c = str(code).zfill(6)
+    if c.startswith(("300", "301", "302")):
+        return "创业板"
+    if c.startswith(("688", "689")):
+        return "科创板"
+    if c.startswith(("43", "83", "87", "88", "92")):
+        return "北交所"
+    if c.startswith(("60", "00", "001", "002", "003")):
+        return "主板"
+    raise SchemaError("代码 " + str(code) + " 判不出板块：请显式给 board 列")
+
+
+def _ext_ok() -> str:
+    """分片落盘格式：能 pyarrow 就用 parquet，否则退 csv。只在这里判一次，避免混格式。"""
+    try:
+        import pyarrow  # noqa: F401
+        return ".parquet"
+    except Exception:
+        return ".csv"
+
+
+SHARD_EXT = _ext_ok()
+
+
+def read_any(path: str) -> pd.DataFrame:
+    """读分片：parquet/csv 都认，csv 先 utf-8-sig 再退 gbk（Windows 手工另存过的那种）。"""
+    if path.endswith(".parquet"):
+        return pd.read_parquet(path)
+    last = None
+    for enc in ("utf-8-sig", "gbk"):
+        try:
+            return pd.read_csv(path, encoding=enc)
+        except Exception as exc:
+            last = exc
+    raise SchemaError("读不出 " + path + "：" + str(last)[:120])
+
+
+def write_any(df: pd.DataFrame, path: str, overwrite: bool = False) -> bool:
+    """写分片：先写 .tmp 再改名，中途断网不会留下半截文件。已存在的文件默认拒绝覆盖。"""
+    if os.path.exists(path) and not overwrite:
+        return False
+    tmp = path + ".tmp"
+    if path.endswith(".parquet"):
+        df.to_parquet(tmp, index=False)
+    else:
+        df.to_csv(tmp, index=False, encoding="utf-8-sig")
+    os.replace(tmp, path)
+    return True
+
+
+def resolve(df: pd.DataFrame, field: str, what: str = "") -> str:
+    """把一个逻辑字段名解析成表里真实存在的列名；解析不到就把真实列名打出来报错。"""
+    cands = ALIASES.get(field)
+    if not cands:
+        raise SchemaError("没有为字段 " + field + " 定义候选列名")
+    cols = list(df.columns)
+    for c in cands:
+        if c in cols:
+            return c
+    # 放宽一步：忽略空格与全角括号差异
+    norm = {str(x).replace(" ", "").replace("（", "(").replace("）", ")"): str(x) for x in cols}
+    for c in cands:
+        k = str(c).replace(" ", "").replace("（", "(").replace("）", ")")
+        if k in norm:
+            return norm[k]
+    raise SchemaError(
+        "字段 [" + field + "] 在 " + (what or "表") + " 里找不到候选列 " + "/".join(cands)
+        + "\n  实际列名 = " + str(cols) + "\n  处理办法：确认哪一列真的是这个含义，把它加进 w1/ak_io.ALIASES，"
+        "再重跑装配。不许改用位置索引。")
+
+
+def resolve_many(df: pd.DataFrame, fields, what: str = "") -> dict:
+    return {f: resolve(df, f, what) for f in fields}
+
+
+def pick(df: pd.DataFrame, fields, what: str = "") -> pd.DataFrame:
+    """按候选列名取子集并改成逻辑名；任一字段缺失即报错（宁可停，不要错）。"""
+    m = resolve_many(df, fields, what)
+    out = df[[m[f] for f in fields]].copy()
+    out.columns = list(fields)
+    return out
+
+
+def _to_num(s: pd.Series) -> pd.Series:
+    return pd.to_numeric(s.astype(str).str.replace(",", "", regex=False).str.strip(), errors="coerce")
+
+
+def norm_code(x) -> str:
+    """任意写法 -> 6 位数字代码。只要单个值、不关心补零数量时用这个。"""
+    return norm_codes([x], "norm_code")[0][0]
+
+
+def norm_codes(values, what: str = "") -> tuple:
+    """批量归一代码，返回 (代码列表, 被补零/截断过的原始值)。
+
+    为什么要补零：2026-12-06 实测 `stock_info_sz_name_code` 的「A股代码」列给的是
+    `1 / 2 / 6` 而不是 `000001 / 000002 / 000006` —— 前导零被接口当整数吃掉了。
+    旧版这里要求"至少 6 位数字"，结果深市清单在第一行就抛 SchemaError（装配直接死）。
+    补零是**还原**不是猜：深市代码本来就是 6 位，`1` 只可能是 `000001`。
+    但补零顺手也会把真脏数据洗白，所以第二个返回值把每一处补零/截断都带出来，
+    由 membership_frame / build_panel 打进装配事实 —— 数量必须看得见，不许静默。
+    """
+    out, odd = [], []
+    for x in values:
+        s = str(x).strip()
+        m = "".join(ch for ch in s if ch.isdigit())
+        if not m:
+            raise SchemaError("代码 " + repr(x) + " 里一个数字都没有（" + (what or "清单") + "）")
+        c = m.zfill(6)[-6:]
+        if len(m) != 6:
+            odd.append(s + "->" + c)
+        out.append(c)
+    return out, odd
+
+
+def _date_index(df: pd.DataFrame, field: str = "date") -> pd.DatetimeIndex:
+    d = pd.to_datetime(df[field], errors="coerce")
+    if d.isna().any():
+        raise SchemaError("有 " + str(int(d.isna().sum())) + " 行日期解析失败（" + field + "）")
+    if d.duplicated().any():
+        raise SchemaError("有 " + str(int(d.duplicated().sum())) + " 个重复日期：接口返回了重复行，先查清来源再装配")
+    return pd.DatetimeIndex(d)
+
+
+def hist_frames(raw: pd.DataFrame, code: str, start=None, end=None) -> pd.DataFrame:
+    """原样日线 -> 逻辑列名 + 日期索引。必需列缺失即报错。"""
+    got = pick(raw, HIST_FIELDS, what="hist[" + str(code) + "]")
+    for f in HIST_OPTIONAL:                      # 有就用，没有就算了（不是所有源都给 open/amount）
+        if any(c in list(raw.columns) for c in ALIASES[f]):
+            got[f] = pick(raw, [f], what="hist[" + str(code) + "]")[f]
+    idx = _date_index(got)
+    got = got.set_index(idx)
+    got = got[[c for c in ("open", "high", "low", "close", "volume", "amount") if c in got.columns]]
+    for c in got.columns:
+        got[c] = _to_num(got[c])
+    if start is not None:
+        got = got[got.index >= pd.Timestamp(start)]
+    if end is not None:
+        got = got[got.index <= pd.Timestamp(end)]
+    got = got.sort_index()
+    got.attrs["code"] = str(code)
+    return got
+
+
+def dividend_frame(raw: pd.DataFrame, code: str, cash_scale: float = 10.0) -> pd.DataFrame:
+    """分红表 -> (ex_date, cash_per_share, bonus_ratio)。
+
+    cash_scale：akshare 多数接口把现金分红写成"每10股派 X 元"，故 ÷10。
+    这个换算必须抽查 3 只手工核对，核对结论写进 KNOWN_BUGS（不许默认它一定对）。
+    """
+    f = ["ex_date"]
+    have = [c for c in list(raw.columns)]
+    for cand in ALIASES["cash_per_share"]:
+        if cand in have:
+            f.append("cash_per_share")
+            break
+    for cand in ALIASES["bonus_per_share"]:
+        if cand in have:
+            f.append("bonus_per_share")
+            break
+    got = pick(raw, f, what="dividend[" + str(code) + "]")
+    out = pd.DataFrame(index=_date_index(got, field="ex_date"))
+    for c in ("cash_per_share", "bonus_per_share"):
+        if c in got.columns:
+            v = _to_num(got[c])
+            v = v / cash_scale if c == "cash_per_share" else v
+            # 必须用 to_numpy 赋值：out 的索引已经是除息日，直接赋 Series 会按整数索引对齐成 NaN。
+            # 这个坑会让整张分红表静默变成 0（分红被吃掉），所以配套测试盯着具体金额而不是"有没有数"。
+            out[c] = v.to_numpy()
+    return out.sort_index()
+
+
+def membership_frame(raw: pd.DataFrame, what: str = "membership") -> pd.DataFrame:
+    """清单表 -> code/list_date/delist_date/board/shares_total。
+
+    delist_date 通常拿不到（今日在市快照）。这里不伪造：没有就整列留 NaN，
+    由 build_panel 决定是否拒绝装配 —— 宁可不做，不许默默做幸存者宇宙。
+    """
+    f = ["code", "list_date"]
+    have = list(raw.columns)
+    for opt in ("delist_date", "board", "shares_total", "name"):
+        if any(c in have for c in ALIASES[opt]):
+            f.append(opt)
+    got = pick(raw, f, what=what)
+    out = pd.DataFrame()
+    codes, odd = norm_codes(got["code"].tolist(), what)
+    out["code"] = codes
+    out.attrs["n_code_padded"] = len(odd)
+    out.attrs["code_padded_examples"] = odd[:5]
+    out["list_date"] = pd.to_datetime(got["list_date"], errors="coerce")
+    out["delist_date"] = pd.to_datetime(got["delist_date"], errors="coerce") if "delist_date" in got else pd.NaT
+    out["board"] = ([canon_board(b, c) for b, c in zip(got["board"].astype(str), out["code"])]
+                    if "board" in got else [board_of(c) for c in out["code"]])
+    bad = sorted(set(out["board"]) - set(PRICES.LIMIT_PCT))
+    if bad:
+        raise SchemaError("归一后仍有未知板块 " + str(bad) + "：涨跌停幅度会判错，拒绝装配")
+    if "shares_total" in got:
+        sh = _to_num(got["shares_total"])
+        # 交易所清单常以"万股"计；判据：中位数 < 1e7 视为万股
+        med = float(sh.dropna().median()) if sh.notna().any() else float("nan")
+        out["shares_total"] = sh * 1e4 if np.isfinite(med) and med < 1e7 else sh
+    return out.drop_duplicates(subset=["code"]).reset_index(drop=True)
+
+
+def delist_frame(raw: pd.DataFrame, what: str = "delist", default_list_date: str = "1990-12-19") -> pd.DataFrame:
+    """退市清单 -> code/list_date/delist_date/board。
+
+    交易所的退市表通常没有上市日期。这里填交易所首日当哨兵值，意思是"样本开始前就已在市"：
+    宇宙还得过 min_history_days（看真实价格历史）这道关，所以哨兵不会凭空造出可交易日，
+    但这条必须写进 BUILD_REPORT/KNOWN_BUGS，不许当成真数据用。
+    """
+    got = pick(raw, ["code", "delist_date"], what)
+    codes, odd = norm_codes(got["code"].tolist(), what)
+    out = pd.DataFrame({
+        "code": codes,
+        "list_date": pd.Timestamp(default_list_date),
+        "delist_date": pd.to_datetime(got["delist_date"], errors="coerce"),
+        "board": [canon_board(None, c) for c in codes],
+    })
+    out.attrs["n_code_padded"] = len(odd)
+    n_bad = int(out["delist_date"].isna().sum())
+    out = out.dropna(subset=["delist_date"]).reset_index(drop=True)
+    out.attrs["n_missing_delist_date"] = n_bad
+    return out
+
+
+def industry_map(raw: pd.DataFrame) -> dict:
+    f = ["code", "industry"]
+    got = pick(raw, f, what="industry")
+    out = {}
+    for c, v in zip(norm_codes(got["code"].tolist(), "industry")[0], got["industry"].astype(str)):
+        out.setdefault(c, v)
+    return out
+
+
+def fundamentals_frame(raw: pd.DataFrame, what: str = "fundamentals") -> pd.DataFrame:
+    """长表：code/period_end/avail_date/book_value。avail_date 缺失直接拒绝 ——
+    没有公告日的财务数据必然制造前视（判据 2 的坑 3）。"""
+    got = pick(raw, ["code", "period_end", "announce_date", "book_value"], what=what)
+    codes, odd = norm_codes(got["code"].tolist(), what)
+    out = pd.DataFrame({
+        "code": codes,
+        "period_end": pd.to_datetime(got["period_end"], errors="coerce"),
+        "avail_date": pd.to_datetime(got["announce_date"], errors="coerce"),
+        "book_value": _to_num(got["book_value"]),
+    })
+    if out["avail_date"].isna().any():
+        raise SchemaError("有 " + str(int(out["avail_date"].isna().sum())) +
+                          " 行缺公告日：这些记录一律不许用（用报告期代替 = 前视）")
+    out = out.dropna(subset=["book_value"]).sort_values(["code", "avail_date"])
+    out = out.reset_index(drop=True)
+    out.attrs["n_code_padded"] = len(odd)
+    return out
+
+
+def _wide(series_map: dict, dates, codes, fill=0.0) -> pd.DataFrame:
+    w = pd.DataFrame(index=dates, columns=codes, dtype=float)
+    for c, s in series_map.items():
+        if c in w.columns:
+            w[c] = s.reindex(dates).astype(float)
+    return w.fillna(fill) if fill != 0.0 else w
+
+
+def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None,
+                qfq: dict | None = None, industry: dict | None = None,
+                fundamentals: pd.DataFrame | None = None, mv: dict | None = None,
+                calendar_dates=None, start=None, end=None, name: str = "akshare",
+                industry_is_pit: bool = False, cash_scale: float = 10.0,
+                min_history_days: int = 120, require_delist: bool = True,
+                code_padding: int | None = None) -> tuple:
+    """接口原样表 -> 面板。返回 (panel, facts)，facts 是要粘进 BUILD_REPORT.md 的装配事实。
+
+    面板键与 w1.synth 完全一致，所以 pipeline/prefixcheck/tests 一行都不用改就能跑真实数据。
+    """
+    facts = []
+    def fact(什么, 值, 说明=""):
+        facts.append({"装配事实": 什么, "值": 值, "说明": 说明})
+
+    # --- 1. 交易日历 ---
+    if calendar_dates is None:
+        raise SchemaError("必须给 calendar_dates：日历不能由各股日期的并集代替（停牌日会被当成不存在）")
+    if isinstance(calendar_dates, pd.DataFrame):
+        cal = _date_index(pick(calendar_dates, ["date"], what="calendar"))
+    else:
+        cal = pd.DatetimeIndex(pd.to_datetime(pd.Series(list(calendar_dates))))
+    cal = cal.sort_values().unique()
+    if start is not None:
+        cal = cal[cal >= pd.Timestamp(start)]
+    if end is not None:
+        cal = cal[cal <= pd.Timestamp(end)]
+    if len(cal) < 2:
+        raise SchemaError("日历只有 " + str(len(cal)) + " 天，没法做")
+
+    # --- 2. 逐只装配宽表 ---
+    frames, skipped = {}, []
+    for code, raw in hist.items():
+        try:
+            f = hist_frames(raw, code, start, end)
+        except SchemaError as exc:
+            skipped.append((str(code), str(exc).split("\n")[0][:120]))
+            continue
+        if len(f) < min_history_days:
+            skipped.append((str(code), "有效 K 线 %d 根 < %d" % (len(f), min_history_days)))
+            continue
+        frames[str(code)] = f
+    if not frames:
+        raise SchemaError("没有一只票装配成功。第一条原因：" + (skipped[0][1] if skipped else "hist 为空"))
+    codes = pd.Index(sorted(frames))
+    close = _wide({c: f["close"] for c, f in frames.items()}, cal, codes)
+    vol = _wide({c: f["volume"] for c, f in frames.items()}, cal, codes) if "volume" in next(iter(frames.values())) else None
+    amount = (_wide({c: f["amount"] for c, f in frames.items()}, cal, codes)
+              if "amount" in next(iter(frames.values())) else None)
+    fact("日线可装配标的数", len(codes), "跳过 %d 只（明细见 skipped 清单）" % len(skipped))
+    fact("样本区间", "%s .. %s" % (cal[0].date(), cal[-1].date()), "%d 个交易日" % len(cal))
+
+    # --- 3. 公司行为 -> TR 指数 ---
+    cash = {c: pd.Series(0.0, index=cal) for c in codes}
+    bonus = {c: pd.Series(0.0, index=cal) for c in codes}
+    n_div, n_div_orphan = 0, 0
+    for code, raw in (div or {}).items():
+        c = str(code)
+        if c not in frames:
+            n_div_orphan += 1        # 分红表里有、日线里没有：记一笔，别无声消失
+            continue
+        try:
+            d = dividend_frame(raw, c, cash_scale=cash_scale)
+        except SchemaError as exc:
+            skipped.append((c, "分红表不可用：" + str(exc).split("\n")[0][:90]))
+            continue
+        for col, store in (("cash_per_share", cash), ("bonus_per_share", bonus)):
+            if col in d.columns:
+                s = d[col].dropna()
+                s = s[~s.index.duplicated()]
+                base = store[c]
+                for dt, v in s.items():
+                    if dt in base.index:
+                        base.loc[dt] = float(v)
+                        n_div += 1
+    cash_w = _wide(cash, cal, codes)
+    bonus_w = _wide(bonus, cal, codes)
+    events = {"cash_div": cash_w, "bonus_ratio": bonus_w}
+    tr = PRICES.total_return_index(close, events)
+    fact("分红表里被丢弃的标的数", int(n_div_orphan), "该表有分红记录但日线缺失/被跳过：不无声丢弃")
+    fact("公司行为记录写入数", int(n_div), "现金红利按 ÷%.1g 换算（每10股口径），须抽查3只核对" % cash_scale)
+    fact("TR 指数：增长因子被填补的格子", int(tr.attrs.get("n_growth_filled", 0)),
+         "除权参考价算不出（停牌/缺价）时按 1 处理，必须披露")
+    hfq = PRICES.backward_adjusted_close(close, tr)
+
+    # --- 4. 宇宙：必须有退市列 ---
+    # 允许直接传接口原样的清单表：出现中文列名就先归一化，脚本里少一个踩坑点
+    if "code" not in list(membership.columns):
+        membership = membership_frame(membership)
+    # 补零数量优先由调用方显式传（akbuild 把多张清单 concat 起来，attrs 在 concat 时会丢），
+    # 没传才退回清单自带的 attrs；两条路都没数据时不许把"不知道"写成"0 次"。
+    n_pad = int(membership.attrs.get("n_code_padded", 0) or 0) if hasattr(membership, "attrs") else 0
+    if code_padding is not None:
+        n_pad = int(code_padding)
+    memb = UN.normalize_membership(membership)
+    memb = memb[memb["code"].isin(codes)].reset_index(drop=True)
+    if memb.empty:
+        raise SchemaError("membership 与 hist 的代码交集为空：代码规范（6 位补零）没对齐")
+    missing_memb = [c for c in codes if c not in set(memb["code"])]
+    for c in missing_memb:
+        memb.loc[len(memb)] = {"code": c, "list_date": close[c].first_valid_index(),
+                               "delist_date": pd.NaT, "board": board_of(c)}
+    memb = memb.sort_values("code").reset_index(drop=True)
+    n_delist = int(memb["delist_date"].notna().sum())
+    fact("宇宙成员数", len(memb), "其中带退市日期 %d 条" % n_delist)
+    fact("代码补零/截断次数", n_pad,
+         "接口把 000001 给成 1 这类前导零丢失（2026-12-06 实测 stock_info_sz_name_code）：补零是还原，"
+         "但数量异常（比如超过清单的一半）说明代码列挑错了，必须查" if n_pad else
+         ("调用方报了 0：清单代码列本来就是规整 6 位" if code_padding is not None else
+          "清单表没带补零计数（多张清单 concat 之后 attrs 会丢）：这条是「不知道」，不是「没问题」"))
+    if n_delist == 0 and require_delist:
+        raise SchemaError(
+            "宇宙里 0 条退市日期：这是今日在市快照，任何回测结论都被幸存者偏差污染。"
+            "两条路：①补退市表（见 DATA_SOURCES.md 判据 3 行）；"
+            "②确认真要跑，就显式传 require_delist=False，我会把这条写进装配事实并要求在报告首页披露")
+    if n_delist == 0:
+        fact("退市日期覆盖", 0, "全是今日在市快照 => 结果含幸存者偏差，必须在报告首页披露（require_delist=False）")
+
+    # --- 5. 行业 / 财务 / 市值 ---
+    ind = pd.DataFrame({c: industry.get(c, "未分类") if industry else "未分类" for c in codes},
+                       index=[cal[0]]).reindex(cal)   # 快照广播到每一天：非 PIT，见下面的披露
+    fact("行业分类是否 PIT", "是" if industry_is_pit else "否",
+         "否 = 用今日行业回贴历史，等于判据 2 的坑 5；必须写进 KNOWN_BUGS" if not industry_is_pit else "")
+
+    if fundamentals is None or len(fundamentals) == 0:
+        fund = pd.DataFrame(columns=["code", "period_end", "avail_date", "book_value"])
+        fact("财务数据", 0, "无：B/M 因子不可用，只跑价格类因子（不许偷偷用市值代替账面值）")
+    else:
+        fund = fundamentals if list(fundamentals.columns) == FUND_COLS else fundamentals_frame(fundamentals)
+        fund = fund.copy()
+        for c in ("period_end", "avail_date"):
+            fund[c] = pd.to_datetime(fund[c], errors="coerce")
+        fund["book_value"] = pd.to_numeric(fund["book_value"], errors="coerce")
+        fact("财务记录数", len(fund), "按 avail_date(公告日) 生效，装配阶段已过 vintage_audit")
+
+    if mv:
+        cap = _wide({str(k): pd.Series(v).dropna() for k, v in mv.items()}, cal, codes, fill=np.nan)
+        cap_src = "接口日频总市值"
+    elif "shares_total" in memb.columns and memb["shares_total"].notna().any():
+        sh = memb.set_index("code")["shares_total"].astype(float)
+        cap = close * sh.reindex(codes)
+        cap_src = "清单股本(快照) x 收盘价：股本非 PIT，已知偏差"
+    else:
+        raise SchemaError("没有市值来源：要么拉 stock_a_indicator_lg（日频总市值），"
+                          "要么清单表里给出总股本。size 因子不能凭空造。")
+    fact("市值口径", cap_src, "size 因子、市值宇宙、容量测算全依赖它")
+
+    adv = (close * vol if vol is not None else close * 0.0).rolling(20, min_periods=5).mean()
+
+    # --- 6. 可成交性统计（装配期就报出数量级，别等回测） ---
+    ref = PRICES.ex_reference_close(close.shift(1), cash_div=cash_w)
+    masks = PRICES.tradability(close, ref, volume=vol, board=memb.set_index("code")["board"])
+    fact("一字涨停日(收盘贴住涨停)占比", round(float(masks["limit_up"].mean().mean()), 5),
+         "日线口径偏乐观：盘中开板又封住的判不出来")
+    fact("停牌日占比", round(float(masks["halted"].mean().mean()), 5), "volume<=0 或价格缺失")
+
+    # --- 7. 厂商前复权：只存档，装进面板前必须先被证明是前复权 ---
+    q_note, qw = "未提供", None
+    if qfq:
+        qs = {}
+        for k, v in qfq.items():
+            if str(k) in codes:
+                g = pick(v, ["date", "close"], what="qfq[" + str(k) + "]")
+                qs[str(k)] = pd.Series(_to_num(g["close"]).to_numpy(), index=_date_index(g))
+        qw = _wide(qs, cal, codes)
+        try:
+            PRICES.assert_not_forward_adjusted(close, qw, name="vendor_qfq")
+            q_note = "未判定为前复权（末日 raw==adj 比例<0.5）：仍按可疑处理，不进流水线"
+        except Exception as exc:
+            q_note = "已判定为前复权并被拒绝：" + str(exc)[:120]
+    fact("厂商前复权列处置", q_note, "面板里的 qfq 只供反面教材(traps.trap_vendor_qfq)使用")
+
+    panel = {
+        "close": close, "volume": vol if vol is not None else close * 0.0,
+        "amount": amount if amount is not None else close * (vol if vol is not None else close * 0.0),
+        "tr": tr, "hfq": hfq, "qfq": (qw if qfq else close), "cash_div": cash_w,
+        "market_cap": cap, "adv": adv, "industry": ind, "membership": memb,
+        "fundamentals": fund, "calendar": Calendar(cal, name=name),
+        "_dates": cal, "_codes": codes,
+        "_meta": {
+            "source": "akshare(原样落盘) + w1.ak_io.build_panel",
+            "built_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "industry_is_pit": bool(industry_is_pit), "n_delist": n_delist,
+            "n_skipped": len(skipped), "market_cap_source": cap_src,
+            "cash_div_scale": float(cash_scale), "qfq_disposition": q_note,
+        },
+    }
+    fact("装配后面板键数", len(panel), "与 w1.synth 契约一致：close/volume/tr/hfq/qfq/cash_div/"
+         "market_cap/adv/industry/membership/fundamentals/calendar")
+    return panel, pd.DataFrame(facts), skipped

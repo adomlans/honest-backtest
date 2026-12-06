@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""run_all.stage_real()：判据 3/4/5/6/7 的真实数据侧。
+
+这组测试存在的原因很具体：在加它之前，st_status() 里的真实数据侧是一行写死的
+{"3": FAIL, "4": FAIL, ...}，stage_real() 只打印一句 TODO。也就是说，哪怕真实面板
+已经拉好装配好，STATUS.md 也永远停在 FAIL，reports/real/ 永远不存在 —— 验收标准
+是一句装饰。所以这里同时钉两件事：
+  1) 有真实面板时它真的把表算出来、写进 reports/real/、并把状态推成 PASS；
+  2) 来历不对（_meta.source 里没有 akshare）或 --skip-real 时它必须一个文件都不产、全 FAIL。
+"""
+import os
+import pickle
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import run_all as RA  # noqa: E402
+from w1 import report as RP  # noqa: E402
+from w1 import synth as SY  # noqa: E402
+
+AKSHARE_SOURCE = "akshare(原样落盘) + w1.ak_io.build_panel"
+
+
+def _fake_real_panel():
+    """把合成面板伪装成「akbuild 装配出来的真实面板」：只改来历标记，不改数字。
+
+    这样同一批 st_* 函数在真实口径下也能被跑起来 —— 检验的是分流与状态推导，
+    不是市场结论（数字仍然是合成的，所以断言只看文件、措辞和口径，不看数值本身）。
+    """
+    p = dict(SY.make_full_panel(n_dates=420, n_codes=90, seed=3))
+    p.pop("_rng", None)
+    p["_meta"] = dict(p.get("_meta", {}), source=AKSHARE_SOURCE, n_delist=8, n_skipped=0,
+                      industry_is_pit=False, built_at_utc="2026-12-06T00:00:00+00:00",
+                      cash_div_scale=10.0, qfq_disposition="未提供", market_cap_source="test")
+    return p
+
+
+@pytest.fixture()
+def real_env(local_base, monkeypatch, request):
+    """把 PANEL_PKL / REPORTS 指到工程内临时目录（本机 %TEMP% 不可写）。"""
+    base = os.path.join(local_base, "real_stage_" + request.node.name)
+    reports = os.path.join(base, "reports")
+    os.makedirs(reports, exist_ok=True)
+    pkl = os.path.join(base, "panel.pkl")
+    with open(pkl, "wb") as f:
+        pickle.dump(_fake_real_panel(), f)
+    monkeypatch.setattr(RA, "PANEL_PKL", pkl)
+    monkeypatch.setattr(RA, "REPORTS", reports)
+    return {"base": base, "reports": reports, "pkl": pkl}
+
+
+def _read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def test_real_panel_produces_real_reports(real_env):
+    res = RA.stage_real()
+    rep = real_env["reports"]
+    assert res["3"] and res["4"] and res["6"], res
+    made = sorted(os.listdir(os.path.join(rep, "real")))
+    assert {"03_survivorship.md", "04_costs.md", "05_execution_lag.md", "06_perf_ic.md"} <= set(made)
+    assert "fig" in made and os.path.exists(os.path.join(rep, "real", "fig", "fig1_real.png"))
+    for name in made:
+        if not name.endswith(".md"):
+            continue
+        body = _read(os.path.join(rep, "real", name))
+        assert RP.SYNTH_MARK not in body, "真实口径正文里出现合成标记：" + name
+    # 真实口径的措辞不能把合成面板的口径带过来
+    perf = _read(os.path.join(rep, "real", "06_perf_ic.md"))
+    assert "合成" not in perf, "真实报告里还在说合成面板"
+    assert "真实面板" in perf and "植入强度" not in perf
+    surv = _read(os.path.join(rep, "real", "03_survivorship.md"))
+    assert "BUILD_REPORT.md" in surv and "随机撒" not in surv
+    # 真实口径不许往 selftest/ 里写东西（反向分流同样要成立）
+    assert not os.path.exists(os.path.join(rep, "selftest"))
+
+
+def test_provenance_is_required(real_env):
+    """来历不明的 panel.pkl 一个真实文件都不许产出。"""
+    with open(real_env["pkl"], "rb") as f:
+        panel = pickle.load(f)
+    panel["_meta"] = {"source": "some/other/script.py"}
+    with open(real_env["pkl"], "wb") as f:
+        pickle.dump(panel, f)
+    res = RA.stage_real()
+    assert not any(res.values()), res
+    assert not os.path.isdir(os.path.join(real_env["reports"], "real"))
+
+
+def test_missing_panel_does_not_fabricate(real_env, monkeypatch):
+    monkeypatch.setattr(RA, "PANEL_PKL", os.path.join(real_env["base"], "nope.pkl"))
+    res = RA.stage_real()
+    assert not any(res.values()), res
+    assert not os.path.isdir(os.path.join(real_env["reports"], "real"))
+
+
+def test_skip_real_flag_keeps_status_red(real_env):
+    res = RA.stage_real(run=False)
+    assert not res["3"] and not res["4"] and not res["6"] and not res["7"]
+    assert not os.path.isdir(os.path.join(real_env["reports"], "real"))
+
+
+def test_status_real_side_is_derived_not_hardcoded(real_env, capsys):
+    good = {"3": True, "4": True, "5": True, "6": True, "7": True}
+    n = RA.st_status(True, True, True, True, True, True, RA.PASS, good)
+    out = capsys.readouterr().out
+    assert n == 0, out
+    txt = _read(os.path.join(real_env["reports"], "STATUS.md"))
+    assert "FAIL" not in txt
+    n2 = RA.st_status(True, True, True, True, True, True, RA.SKIP, {})
+    out2 = capsys.readouterr().out
+    assert n2 == 6 and "v1.0" in out2
+    txt2 = _read(os.path.join(real_env["reports"], "STATUS.md"))
+    assert "FAIL" in txt2
+
+
+def test_docs_real_state_rejects_placeholders(local_base, monkeypatch):
+    d = os.path.join(local_base, "docs_gate")
+    os.makedirs(d, exist_ok=True)
+    monkeypatch.setattr(RA, "ROOT", d)
+    head = ("| 数据 | 来源与接口参数 | 拉取时间 | 已知偏差 | 对应判据 | 列名实测 | 状态 |\n"
+            "|---|---|---|---|---|---|---|\n")
+    rows = "\n".join("| x | y | 2026-12-06 | z | c | 实测 | 已拉 |" for _ in range(23))
+    with open(os.path.join(d, "DATA_SOURCES.md"), "w", encoding="utf-8") as f:
+        f.write("# 数据源登记\n\n" + head + rows + "\n")
+    ok, msg = RA.docs_real_state()
+    assert ok, msg
+    with open(os.path.join(d, "DATA_SOURCES.md"), "a", encoding="utf-8") as f:
+        f.write("\n| 交易日历 | foo | | bar | c | 待 akprobe | 待拉 |\n")
+    ok2, msg2 = RA.docs_real_state()
+    assert not ok2 and "待拉" in msg2
+    with open(os.path.join(d, "DATA_SOURCES.md"), "w", encoding="utf-8") as f:
+        f.write("# 数据源登记\n\n没有表格\n")
+    ok3, _ = RA.docs_real_state()
+    assert not ok3
+
+
+def test_memo_gate_needs_content_and_citations(real_env):
+    memo = os.path.join(real_env["reports"], "MEMO.md")
+    with open(memo, "w", encoding="utf-8") as f:
+        f.write(RP.memo_skeleton())
+    ok, why = RA.memo_real_state(True)
+    assert not ok and "空段" in why
+    filled = ["# memo"]
+    for i, t in enumerate(["结论", "数据与偏差", "结果", "稳健性", "与文献不符的三条解释", "已知缺陷"]):
+        filled.append("## " + str(i + 1) + " " + t)
+        filled.append("这一段是为了让判据 7 有实质内容而写的说明文字，" + "内容占位" * 20 + "。")
+    filled.append("详见 reports/real/06_perf_ic.md 与 RUNLOG.md、BUILD_REPORT.md、STATUS.md。")
+    with open(memo, "w", encoding="utf-8") as f:
+        f.write("\n\n".join(filled) + "\n")
+    ok2, why2 = RA.memo_real_state(True)
+    assert ok2, why2
+    ok3, _ = RA.memo_real_state(False)
+    assert not ok3
+
+
+def test_runlog_is_written_by_run_all_itself(local_tmp, monkeypatch):
+    """RUNLOG.md 以前由一个不在仓库里的临时脚本生成 = 手写产物（正是这个项目反对的东西）。
+    现在由 run_all 自己写，连崩掉那次也写：README/MEMO 引用它的数字才有出处。"""
+    import inspect
+    src = inspect.getsource(RA)
+    assert "sys.exit(cli())" in src, "__main__ 不许退回 sys.exit(main())，否则 RUNLOG 又没人写了"
+    # 不能用 pytest 的 tmp_path：本机 %TEMP% 不可写（见 conftest.local_base / KNOWN_BUGS §D）
+    monkeypatch.setattr(RA, "REPORTS", local_tmp)
+    RA.write_runlog(["用时 42.7 秒\n", "结论：代码/测试侧达成 6/7\n"], 42.7, 0)
+    txt = open(os.path.join(local_tmp, "RUNLOG.md"), encoding="utf-8").read()
+    assert "用时 42.7 秒" in txt and "退出码 0" in txt and "禁止手改" in txt
+    assert "结论：代码/测试侧达成 6/7" in txt

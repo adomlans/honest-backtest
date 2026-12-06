@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q --tb=short -p no:cacheprovider"  # 本机 %TEMP%/.pytest_cache 不可写

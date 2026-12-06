@@ -1,0 +1,40 @@
+# --- 运行产物 / 缓存（这台机器上 .pytest_cache 与 %TEMP% 不可写，见 KNOWN_BUGS.md D 组）
+__pycache__/
+*.pyc
+.pytest_cache/
+pytest-cache-files*/
+_pytest_tmp/
+_tmp/
+*.egg-info/
+.venv/
+.ipynb_checkpoints/
+
+# --- 会话中间脚本（一次性补丁，不属于交付物）
+_p[0-9][0-9].py
+_dbg*.py
+_fix*.py
+_patch*.py
+_sig*.py
+_smoke_report.py
+_go.ps1
+_*.txt
+run_all.pyc
+
+# --- 原始数据载荷不入库：体积大、可再生、且许可不允许再分发
+data/raw/kf/*.zip
+data/raw/ak/**/*.parquet
+data/raw/ak/**/*.pkl
+data/raw/ak/**/*.csv
+data/raw/ak/_failures.json
+# 入库的"证据"：接口/列名探测结论、校验和登记表、KF 表结构填写
+!data/raw/ak/_probe.json
+# 例外：probe/ 下的样本是「列名契约」的回归夹具（每端点前 8 行，合计 ~25KB），不是行情载荷。
+# 新克隆要是没有它们，tests/test_probe_fixtures.py 会整组 skip —— 列名改版就没人报警了。
+!data/raw/ak/probe/*.csv
+!data/raw/**/_registry.json
+!data/raw/kf/_layout.json
+# 装配产物可再生（panel.pkl 可能上百 MB），但装配事实报告入库
+data/processed/*
+!data/processed/BUILD_REPORT.md
+!data/processed/.gitkeep
+!data/processed/README.md
