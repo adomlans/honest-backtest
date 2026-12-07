@@ -246,6 +246,35 @@ CANDIDATE_FUNCS = [
 ]
 
 
+# B 股前缀：沪B 以美元计价、深B 以港币计价、420 是历史遗留的老 B 股（法人股）。
+# 2026-12-07 实测：上交所「终止上市」清单 162 行里 7 行是 900xxx，深交所退市表 213 行里 23 行是 200xxx；
+# 420 这两张表里没有。在市清单（沪主板/科创板/深市/北交所）里没有 B 股 —— 深市清单只给「A股代码」。
+B_SHARE_PREFIXES = ("900", "200", "420")
+B_SHARE_NOTE = ("B 股不进 A 股回测宇宙：计价币种（沪B 美元、深B 港币）、合格投资者范围、流动性都和 A 股不同，"
+                "涨跌停幅度表 LIMIT_PCT 也没有它的位置。正确做法是在宇宙层显式剔除并打印数量，"
+                "而不是给它编一个板块名塞进涨跌停表（那会让可成交性掩码判错）")
+
+
+def is_b_share(code) -> bool:
+    """按代码前缀判 B 股。板块判定碰到 B 股必须响亮拒绝，不能悄悄归到主板。"""
+    return str(code).strip().zfill(6).startswith(B_SHARE_PREFIXES)
+
+
+def drop_b_shares(codes):
+    """-> (留下的代码, 被剔的 B 股代码, 留下行的位置)。
+
+    返回位置是因为调用方还得同步删掉整张表里的对应行。剔除必须可数、可复查，不许静默。
+    """
+    keep, dropped, pos = [], [], []
+    for i, c in enumerate(codes):
+        if is_b_share(c):
+            dropped.append(c)
+        else:
+            keep.append(c)
+            pos.append(i)
+    return keep, dropped, pos
+
+
 _BOARD_KEYS = (("创业板", "创业板"), ("科创板", "科创板"), ("北交", "北交所"), ("北证", "北交所"),
                ("主板", "主板"), ("沪市", "主板"), ("深市", "主板"))
 
@@ -272,6 +301,8 @@ def board_of(code: str) -> str:
         return "北交所"
     if c.startswith(("60", "00", "001", "002", "003")):
         return "主板"
+    if c.startswith(B_SHARE_PREFIXES):
+        raise SchemaError("代码 " + c + " 是 B 股（900 沪B / 200 深B / 420 老B）。" + B_SHARE_NOTE)
     raise SchemaError("代码 " + str(code) + " 判不出板块：请显式给 board 列")
 
 
@@ -407,11 +438,20 @@ def hist_frames(raw: pd.DataFrame, code: str, start=None, end=None) -> pd.DataFr
     return got
 
 
-def dividend_frame(raw: pd.DataFrame, code: str, cash_scale: float = 10.0) -> pd.DataFrame:
+def dividend_frame(raw: pd.DataFrame, code: str, cash_scale: float = 10.0,
+                 bonus_scale: float = 10.0) -> pd.DataFrame:
     """分红表 -> (ex_date, cash_per_share, bonus_ratio)。
 
     cash_scale：akshare 多数接口把现金分红写成"每10股派 X 元"，故 ÷10。
+    bonus_scale：东财"送转总比例"同样是每 10 股口径，也必须 ÷10。漏除会在每个送转
+    除权日凭空多算 (1+br)/(1+br/10) 倍收益，方向偏乐观（见 KNOWN_BUGS）。
     这个换算必须抽查 3 只手工核对，核对结论写进 KNOWN_BUGS（不许默认它一定对）。
+
+    bonus_ratio 的每 10 股口径不是猜的，是拿真实除权日反证出来的：000008 2015-09-24
+    送转总比例 20.0、前收 26.57、当日实际收盘 8.94 —— ÷10 得参考价 26.57/(1+2)=8.857，
+    当日真实涨跌 +0.9%（合理）；不除 10 得参考价 1.265，等于凭空多算 +606%（当天要
+    跌穿两个跌停，不可能）。同法核对 000009(2016-07-21/2019-07-22)、000012(2017-07-19
+    /2018-06-27/2019-06-26)、000014(2022-05-27)，结论一致。
     """
     f = ["ex_date"]
     have = [c for c in list(raw.columns)]
@@ -428,7 +468,7 @@ def dividend_frame(raw: pd.DataFrame, code: str, cash_scale: float = 10.0) -> pd
     for c in ("cash_per_share", "bonus_per_share"):
         if c in got.columns:
             v = _to_num(got[c])
-            v = v / cash_scale if c == "cash_per_share" else v
+            v = v / (cash_scale if c == "cash_per_share" else bonus_scale)
             # 必须用 to_numpy 赋值：out 的索引已经是除息日，直接赋 Series 会按整数索引对齐成 NaN。
             # 这个坑会让整张分红表静默变成 0（分红被吃掉），所以配套测试盯着具体金额而不是"有没有数"。
             out[c] = v.to_numpy()
@@ -449,7 +489,12 @@ def membership_frame(raw: pd.DataFrame, what: str = "membership") -> pd.DataFram
     got = pick(raw, f, what=what)
     out = pd.DataFrame()
     codes, odd = norm_codes(got["code"].tolist(), what)
+    codes, b_dropped, keep = drop_b_shares(codes)
+    if b_dropped:
+        got = got.iloc[keep].reset_index(drop=True)
     out["code"] = codes
+    out.attrs["n_b_share_dropped"] = len(b_dropped)
+    out.attrs["b_share_dropped_examples"] = b_dropped[:5]
     out.attrs["n_code_padded"] = len(odd)
     out.attrs["code_padded_examples"] = odd[:5]
     out["list_date"] = pd.to_datetime(got["list_date"], errors="coerce")
@@ -476,6 +521,9 @@ def delist_frame(raw: pd.DataFrame, what: str = "delist", default_list_date: str
     """
     got = pick(raw, ["code", "delist_date"], what)
     codes, odd = norm_codes(got["code"].tolist(), what)
+    codes, b_dropped, keep = drop_b_shares(codes)
+    if b_dropped:
+        got = got.iloc[keep].reset_index(drop=True)
     out = pd.DataFrame({
         "code": codes,
         "list_date": pd.Timestamp(default_list_date),
@@ -483,6 +531,8 @@ def delist_frame(raw: pd.DataFrame, what: str = "delist", default_list_date: str
         "board": [canon_board(None, c) for c in codes],
     })
     out.attrs["n_code_padded"] = len(odd)
+    out.attrs["n_b_share_dropped"] = len(b_dropped)
+    out.attrs["b_share_dropped_examples"] = b_dropped[:5]
     n_bad = int(out["delist_date"].isna().sum())
     out = out.dropna(subset=["delist_date"]).reset_index(drop=True)
     out.attrs["n_missing_delist_date"] = n_bad
@@ -509,12 +559,25 @@ def fundamentals_frame(raw: pd.DataFrame, what: str = "fundamentals") -> pd.Data
         "avail_date": pd.to_datetime(got["announce_date"], errors="coerce"),
         "book_value": _to_num(got["book_value"]),
     })
-    if out["avail_date"].isna().any():
-        raise SchemaError("有 " + str(int(out["avail_date"].isna().sum())) +
-                          " 行缺公告日：这些记录一律不许用（用报告期代替 = 前视）")
+    # 缺公告日的记录一律不许用（拿报告期代替公告日 = 前视，判据 2 的坑 3）。但"不许用"分两种情形：
+    # 全部缺 = 列挑错了或这个源根本不能用，当场停；只有几行缺 = 2026-12-07 实测东财早年报告期
+    # （1990~1993 年报）没有 NOTICE_DATE，剔掉是安全的，但剔了几行、剔的是哪些报告期必须可见。
+    bad = out["avail_date"].isna()
+    n_no_ann = int(bad.sum())
+    if n_no_ann == len(out) and len(out) > 0:
+        raise SchemaError("全部 " + str(n_no_ann) + " 行都没有公告日：列挑错了或者这个源不能用于 B/M，"
+                          "拒绝装配（不许拿报告期当日代替公告日 = 前视）")
+    note = ""
+    if n_no_ann:
+        pe = out.loc[bad, "period_end"]
+        note = "被剔行的报告期范围 %s ~ %s（实测：东财早年年报没有 NOTICE_DATE）" % (
+            pe.min().date(), pe.max().date())
+        out = out[~bad]
     out = out.dropna(subset=["book_value"]).sort_values(["code", "avail_date"])
     out = out.reset_index(drop=True)
     out.attrs["n_code_padded"] = len(odd)
+    out.attrs["n_no_announce_date"] = n_no_ann
+    out.attrs["no_announce_period_note"] = note
     return out
 
 
@@ -531,9 +594,10 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
                 fundamentals: pd.DataFrame | None = None, mv: dict | None = None,
                 calendar_dates=None, start=None, end=None, name: str = "akshare",
                 industry_is_pit: bool = False, cash_scale: float = 10.0,
+                bonus_scale: float = 10.0,
                 min_history_days: int = 120, require_delist: bool = True,
-                code_padding: int | None = None,
-                           volume_source: str | None = None) -> tuple:
+                code_padding: int | None = None, b_share_dropped: int | None = None,
+                 volume_source: str | None = None) -> tuple:
     """接口原样表 -> 面板。返回 (panel, facts)，facts 是要粘进 BUILD_REPORT.md 的装配事实。
 
     面板键与 w1.synth 完全一致，所以 pipeline/prefixcheck/tests 一行都不用改就能跑真实数据。
@@ -597,7 +661,7 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
             n_div_orphan += 1        # 分红表里有、日线里没有：记一笔，别无声消失
             continue
         try:
-            d = dividend_frame(raw, c, cash_scale=cash_scale)
+            d = dividend_frame(raw, c, cash_scale=cash_scale, bonus_scale=bonus_scale)
         except SchemaError as exc:
             skipped.append((c, "分红表不可用：" + str(exc).split("\n")[0][:90]))
             continue
@@ -610,12 +674,24 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
                     if dt in base.index:
                         base.loc[dt] = float(v)
                         n_div += 1
+    # 缺分红表 != 从不分红。分片存在但为空 = 查过之后确实是零；分片根本没落盘 = 我们没拿到，
+    # 两者对 TR 指数的含义相反，必须分开说（000004 2023-06 那条破口就是前一种被当成后一种）。
+    have_div = {str(k) for k in (div or {})}
+    no_div_table = [c for c in codes if c not in have_div]
     cash_w = _wide(cash, cal, codes)
     bonus_w = _wide(bonus, cal, codes)
     events = {"cash_div": cash_w, "bonus_ratio": bonus_w}
     tr = PRICES.total_return_index(close, events)
     fact("分红表里被丢弃的标的数", int(n_div_orphan), "该表有分红记录但日线缺失/被跳过：不无声丢弃")
-    fact("公司行为记录写入数", int(n_div), "现金红利按 ÷%.1g 换算（每10股口径），须抽查3只核对" % cash_scale)
+    fact("公司行为记录写入数", int(n_div),
+         "现金红利 ÷%.1g、送转比例 ÷%.1g（都是每10股口径，各有除权日实测凭证），须抽查3只核对"
+         % (cash_scale, bonus_scale))
+    fact("有日线但没有分红表的标的数", len(no_div_table),
+         ("缺分红表不等于从不分红：这些标的的 TR 指数会漏掉现金红利（方向偏保守），"
+          "对账时表现为「我方收益比厂商低」。前 8 只 " + "/".join(no_div_table[:8])
+          + "。补拉 scripts/akfetch.py --only dividend --codes <上面这些>，然后重跑 akbuild")
+         if no_div_table else
+         "有日线的标的都有分红表（接口返回空表也算：查过之后确实是零，那才是事实）")
     fact("TR 指数：增长因子被填补的格子", int(tr.attrs.get("n_growth_filled", 0)),
          "除权参考价算不出（停牌/缺价）时按 1 处理，必须披露")
     hfq = PRICES.backward_adjusted_close(close, tr)
@@ -630,6 +706,10 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
     if code_padding is not None:
         n_pad = int(code_padding)
     memb = UN.normalize_membership(membership)
+    leaked = [c for c in memb["code"] if is_b_share(c)]
+    if leaked:
+        msg = "宇宙表里还有 %d 只 B 股（样例 %s）：剔除必须发生在清单解析层，不许混进面板。%s"
+        raise SchemaError(msg % (len(leaked), ", ".join(leaked[:5]), B_SHARE_NOTE))
     memb = memb[memb["code"].isin(codes)].reset_index(drop=True)
     if memb.empty:
         raise SchemaError("membership 与 hist 的代码交集为空：代码规范（6 位补零）没对齐")
@@ -640,6 +720,10 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
     memb = memb.sort_values("code").reset_index(drop=True)
     n_delist = int(memb["delist_date"].notna().sum())
     fact("宇宙成员数", len(memb), "其中带退市日期 %d 条" % n_delist)
+    fact("剔出宇宙的 B 股", b_share_dropped if b_share_dropped is not None else "不知道",
+         B_SHARE_NOTE if b_share_dropped else
+         ("调用方没报剔除数：这条是「不知道」，不是「没有」" if b_share_dropped is None
+          else "本轮清单里没有 B 股（有的话会被 drop_b_shares 剔掉并计数）"))
     fact("代码补零/截断次数", n_pad,
          "接口把 000001 给成 1 这类前导零丢失（2026-12-06 实测 stock_info_sz_name_code）：补零是还原，"
          "但数量异常（比如超过清单的一半）说明代码列挑错了，必须查" if n_pad else
@@ -664,11 +748,22 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
         fact("财务数据", 0, "无：B/M 因子不可用，只跑价格类因子（不许偷偷用市值代替账面值）")
     else:
         fund = fundamentals if list(fundamentals.columns) == FUND_COLS else fundamentals_frame(fundamentals)
+        has_attr = "n_no_announce_date" in getattr(fund, "attrs", {})
+        n_no_ann = int(fund.attrs.get("n_no_announce_date", 0) or 0)
+        ann_note = str(fund.attrs.get("no_announce_period_note", "") or "")
         fund = fund.copy()
         for c in ("period_end", "avail_date"):
             fund[c] = pd.to_datetime(fund[c], errors="coerce")
         fund["book_value"] = pd.to_numeric(fund["book_value"], errors="coerce")
         fact("财务记录数", len(fund), "按 avail_date(公告日) 生效，装配阶段已过 vintage_audit")
+        if not has_attr:
+            fact("剔掉的缺公告日财务行", "不知道",
+                 "调用方直接给了规范长表：有没有剔行、剔了几行，装配层看不见（要计数就传接口原样表）")
+        elif n_no_ann:
+            fact("剔掉的缺公告日财务行", n_no_ann,
+                 "缺公告日的记录一律不用（报告期代替公告日 = 前视）；" + ann_note)
+        else:
+            fact("剔掉的缺公告日财务行", 0, "每行都有公告日")
 
     if mv:
         cap = _wide({str(k): pd.Series(v).dropna() for k, v in mv.items()}, cal, codes, fill=np.nan)
@@ -719,7 +814,9 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
             "built_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "industry_is_pit": bool(industry_is_pit), "n_delist": n_delist,
             "n_skipped": len(skipped), "market_cap_source": cap_src,
-            "cash_div_scale": float(cash_scale), "qfq_disposition": q_note,
+            "cash_div_scale": float(cash_scale), "bonus_ratio_scale": float(bonus_scale),
+            "n_missing_dividend": len(no_div_table), "codes_missing_dividend": no_div_table[:50],
+            "qfq_disposition": q_note,
         },
     }
     fact("装配后面板键数", len(panel), "与 w1.synth 契约一致：close/volume/tr/hfq/qfq/cash_div/"

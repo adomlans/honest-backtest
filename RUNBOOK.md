@@ -63,7 +63,8 @@ python -X utf8 scripts/akprobe.py --only list_sh_main list_sh_kcb delist_sh hist
 - **`列名待实测`（pending_probe）端点的规矩**：`akfetch` 撞上它们直接**拒绝运行，退出码 3**（0 正常 / 2 缺 akshare / 3 列名未实测）。唯一出路四步：`akprobe --only <key>` → 读它打印的真实列名（样例在 `probe_pending/`）→ 写进 `src/w1/ak_io.ALIASES` 并**删掉 `ENDPOINTS` 里的 `pending_probe`** → `pytest`。为什么值得这么麻烦：列名猜错时装配照样能算出一个数且全程不报错，它会一路活到报告里。
 - **红色怎么读**：单轮探测的 FAIL 只说明「这一轮没拿到样例」，不说明「这个端点不可用」—— 上交所三条全局表在同一天两轮里通的**不是同几条**（第 1 轮：主板拒 / 科创板通 / 退市表通；第 2 轮：主板通 / 科创板拒 / 退市表拒）。全局表尤其 `delist_sh` 必须跑到至少通一次。
 - **第 3 轮读数（2026-12-06，`--sleep 12 --retries 6`）**：四条端点（沪主板、科创板、沪退市表、新浪日线）**全通**，其中两条在 4s 那一轮是被拒的 ⇒ 上一段那句「东财/上交所拒绝这类请求」降级成「这个节奏下被拒」，**优先怀疑限速**。所以第 1 步的默认动作变成：先全量慢节奏重测一次，一条命令同时办三件事 —— 把缺的 16 个端点档案补回来、验证东财 `hist_raw`/`hist_hfq`/`st_list` 在 12s 下到底通不通、把 `hist_sina` 的样例从 `probe_pending/` 升进 `probe/` 成为常驻夹具。
-- **第 4 轮读数（2026-12-06 晚，全量 21 端点，`--sleep 12 --retries 6`）**：`hist_raw`（东财不复权日线）**通了**、`hist_sina` 通，但 `hist_hfq`/`hist_qfq` 各试 7 次全拒 —— 同主机同参数只差一个 `adjust` ⇒ 拒绝精确到参数级；上交所三条全局表上一轮全通、这轮全拒 ⇒ 单轮红色仍然读不出「端点不可用」。档案已并档回 21 端点（本轮真实结果覆盖，不是手改）。 下一步就一条链路：`akfetch.py --dry-run` 看计划 → `akfetch.py --start 20150101 --end 20251231 --limit 30 --only trade_calendar list_sz list_bj delist_sz dividend balance_sheet hist_raw --sleep 6 --retries 6` → 有分片了才谈 `akbuild.py --limit 30 --volume-source hist_raw`（这个开关是成交量单位的硬闸）。 判据 3 的地基 `delist_sh` 单独慢节奏重测：`akprobe.py --only delist_sh --sleep 12 --retries 6`；拿不到就照实登记为阻塞，不许用「今天的在市快照」替代宇宙（`require_delist=True` 会当场拒）。
+- **第 4 轮读数（2026-12-06 晚，全量 21 端点，`--sleep 12 --retries 6`）**：`hist_raw`（东财不复权日线）**通了**、`hist_sina` 通，但 `hist_hfq`/`hist_qfq` 各试 7 次全拒 —— 同主机同参数只差一个 `adjust` ⇒ 当时读成拒绝精确到参数级（**2026-12-07 作废**：当晚 20:47 的一次 `akfetch` 就拿到了 `hist_hfq/000014.parquet`，见下一条）；上交所三条全局表上一轮全通、这轮全拒 ⇒ 单轮红色仍然读不出「端点不可用」。档案已并档回 21 端点（本轮真实结果覆盖，不是手改）。 下一步就一条链路：`akfetch.py --dry-run` 看计划 → `akfetch.py --start 20150101 --end 20251231 --limit 30 --only trade_calendar list_sz list_bj delist_sz dividend balance_sheet hist_raw --sleep 6 --retries 6` → 有分片了才谈 `akbuild.py --limit 30 --volume-source hist_raw`（这个开关是成交量单位的硬闸）。 判据 3 的地基 `delist_sh` 单独慢节奏重测：`akprobe.py --only delist_sh --sleep 12 --retries 6`；拿不到就照实登记为阻塞，不许用「今天的在市快照」替代宇宙（`require_delist=True` 会当场拒）。
+- **第 5 轮（2026-12-07，`--limit 30` 冒样）**：链路真通了 —— `hist_raw` 写出 11 个分片（2 片是空表），但这一轮跑的就是上面那条 `--only`，宇宙里**没有沪市在市 2319 只** ⇒ 这批数据不许进判据 3。同一轮还抓到三个真缺陷（超时门 / 心跳 / 空分片登记都已修进 `akfetch.py`）；另外把盘上的 `hist_hfq/000014.parquet` 和档案对了一次账，发现「`hfq` 参数级拒绝」是错的 —— **判据 2 的厂商后复权对账这条路还活着**，所以冒样命令里必须带上 `hist_hfq`（第 3 步已加）。同一轮还抓到三个真缺陷：无 timeout 导致挂死 56 分钟、`%20` 进度门让 30 只的冒样全程沉默、空分片被续跑当已拉过（都记在 `KNOWN_BUGS.md` H 节）。冒样命令已按第 3 步改全，重跑就好。
 
 ## 第 2 步 · 先看计划（dry-run，一个请求都不发）
 
@@ -79,15 +80,48 @@ python -X utf8 scripts/akfetch.py --dry-run
 ## 第 3 步 · 冒样（只拉 30 只，把链路打通）
 
 ```
-python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --limit 30
-python -X utf8 scripts/akfetch.py --dry-run          # 再看一眼：Z 应该接近 0（已存在的都跳过）
+python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --limit 30 --only trade_calendar list_sh_main list_sh_kcb list_sz list_bj delist_sh delist_sz dividend balance_sheet hist_raw hist_hfq --sleep 6 --retries 2 --timeout 30 --heartbeat 1 --max-consec-fail 3 --cell-budget 120
+python -X utf8 scripts/akfetch.py --dry-run          # 再看一眼：待发请求数应接近 0（已存在的都跳过）
 ```
-- **该看到**：逐只 `hist_raw/hist_hfq/dividend/...` 写分片，末尾有统计行；没有大面积 `SchemaError`。
-- **产出**：`data/raw/ak/<端点key>/*.parquet`。
+
+- **`--only` 为什么要把六张清单写全**：宇宙 = 在市清单 + 退市清单拼出来的。漏掉 `list_sh_main`/`list_sh_kcb`
+  等于把沪市在市 2319 只整体删掉（2026-12-07 踩过：剩下的宇宙 3632 只，里面只有沪市退市股）。
+  脚本现在会打「宇宙警告」，但警告不代替你读它 —— 冒样也要用对的宇宙。
+- **为什么把 `hist_hfq` 也带上**：判据 2 要有一条独立于自算 TR 的第三方口径，靠的就是它。档案曾经写过它「参数级被拒」，那是错的（盘上就躺着一个 2674 行的成功样本）—— 它只是慢、要重试，不是堵死。
+- **`--timeout 30` 是这条命令里最要紧的开关**：akshare 自己不带 timeout，实测一次调用能挂死 56 分钟
+  （`KNOWN_BUGS.md` H 节）。没有它，`--retries` 形同虚设。
+- **`--max-consec-fail 3` 是止血开关**：同一端点连续 3 只全失败就熔断，本次不再打它，收尾按端点打印失败数。
+  为什么必须有：`--retries 6` 时一只全失败光退避就吃 ~6.5 分钟（2/5/10/20/40/80），30 只能纯烧五个小时零产出，
+  而屏幕还在打心跳 —— 13:12 那轮就是这么跑成 37807 分钟的假 ETA 的（`KNOWN_BUGS.md` I）。
+  **反向陷阱**：要凑「同一批代码 raw + hfq 成对样本」时必须 `--max-consec-fail 0` —— 单只的成败是独立抽奖，
+  熔断了就永远凑不成对。下面这条就是干这个的：
+```
+# 13:12 那次 30 只冒样跑了 5 小时 05 分只出 10 个分片（dividend/balance_sheet 一个没出）=> 东财只能做
+# 判据 2 的对账源，不能做主源（KNOWN_BUGS J）。主源候选是 hist_sina，但它覆盖不覆盖退市股未实测。
+python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --codes "000001,000002,000004,000017,000018" --only hist_raw hist_hfq --retries 1 --sleep 6 --timeout 30 --max-consec-fail 0
+```
+  10 次调用、两三分钟，同时回答两个问题：东财此刻的拒绝率大概多少、判据 2 的成对样本能凑到几只。
+- **屏幕没输出 ≠ 在干活**。判死两步（都不要求脚本配合）：
+  1. `Get-ChildItem data\raw\ak -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 3`
+     —— mtime 还在不在走；
+  2. `Get-Process python | Select-Object Id,StartTime,CPU` 隔 5 秒看两次 —— CPU 不涨就是卡在 socket 上。
+- **Ctrl+C 随时可以按，安全**：分片是每次调用成功后立刻单独落盘的，已下的都在磁盘上；续跑时 `os.path.exists`
+  自动跳过已存在分片。只有 `_failures.json` / `_fetch_meta.json` / `_registry.json` 是收尾才写，中途掐掉会丢
+  这一轮的失败明细（分片本身不丢）。
+- **该看到**：开头一行 `[超时门] ...`；每只票一行 `[时:分:秒] k/30 只 ...` —— 前 5 只**不报 ETA**
+  （第 1 只含着全部重试退避，拿它外推会得出几万分钟的假数字，13:12 实测打出过 37807 分钟）；
+  失败立刻打 `!`（同端点最多 8 行），熔断打 `×`；收尾一定打「失败按端点分：…」「本次被熔断的端点：…」。
+  **读收尾那两行，别读中间刷屏**：能通/不能通是按端点分层的，一个总数没有信息量。
+- **产出**：`data/raw/ak/<端点key>/*.parquet`、`_empties.json`、`_fetch_meta.json`、`_registry.json`。
+- **空分片（`shape=(0,0)`）也算已拉过**：续跑会跳过它们。所以别把「文件在」当「有数据」，要看 `_empties.json`。
 - **过**：`--dry-run` 显示待发请求数远小于第 2 步；且下面这条不报错：
-  `python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231 --limit 30 --allow-snapshot`
-  （这一步只是验证装配代码能吃 parquet；`--allow-snapshot` 出来的东西**不许当结论**，因为宇宙是今日快照。）
-- 耗时：**3-6 分钟**。
+  `python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231 --limit 30 --allow-snapshot --volume-source hist_raw`
+  （这一步只验证装配代码能吃 parquet；`--allow-snapshot` 出来的东西**不许当结论**，宇宙是今日快照。）
+- 耗时：链路全通时 **3-8 分钟**；被风控时上限由 `--max-consec-fail` 决定（默认熔断后 <10 分钟）。
+- **别拿这一轮的通过率去推全量**：实测东财的通/拒随时段翻转 —— 12-06 19:24 `hist_raw` 一次就通、
+  `hist_hfq` 七次全拒；12-07 上午反过来（`hist_raw` 落了 11 片，`hist_hfq` 一片）；13:11:54 同一次循环里
+  `hist_hfq/000001` 写盘成功、`hist_raw/000001` 连拒 7 次。同主机、同秒、结果相反 ⇒ 这是按请求的随机拒绝，
+  不是「你没网」也不是「某条路被永久封」。所以全量的墙钟只能实测，不能外推。
 
 ## 第 4 步 · 正式拉取（选一条路，别两条都要）
 
@@ -117,6 +151,10 @@ python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231
 | `诚实流水线可跑通` | `是`，且 mom 覆盖率 >70% | 把「说明」列的异常原文抄进 `KNOWN_BUGS.md`，然后修或删因子 |
 | `自算TR vs 厂商后复权` | `clean=True`（逐日对账在容差内） | `clean=False` = 分红/送配/除权参考价口径有一处错。**不许调容差**，去查具体标的 |
 | 分红相关行（`cash_div_scale` / 分红行数） | 抽查 3 只：去东方财富 F10 找一次除权除息，手算 `每10股派息/10` 与面板里的单日分红对得上 | 对不上就把 `--cash-scale` 记进 KNOWN_BUGS 并查是不是"每10股 vs 每1股" |
+| `公司行为记录写入数` 的说明列 | 必须同时写出**两个**除数：`现金红利 ÷10、送转比例 ÷10`。送转那条 2026-12-07 深夜已用真实除权日反证（000008 2015-09-24：送转 20.0 / 前收 26.57 / 当日实收 8.94 ⇒ 只有 ÷10 解释得通） | `--bonus-scale` **不是旋钮，是口径凭证**；要改必须拿新的除权日重新反证 + 重跑 `pytest`（`test_bonus_ratio_is_per_10_shares_measured_on_a_real_ex_date` 会盯死） |
+| `剔出宇宙的 B 股` | 一个非零数（2026-12-07 实测 30 只：沪退市 7 只 900xxx + 深退市 23 只 200xxx） | 报 0 只 = 退市清单没读全；面板里出现 900/200 开头代码 = 硬闸被绕过，停下来查 `ak_io.B_SHARE_PREFIXES` |
+| `剔掉的缺公告日财务行` | 一个非零小数 + 被剔行的报告期范围（实测：东财早年年报没有 `NOTICE_DATE`） | 报"不知道"= 调用方没把 attrs 传下来，别把它当成 0 |
+| `有日线但没有分红表的标的数` | 要么是 0，要么**点名**若干 6 位代码（实测 12 只抽样报 4 只：000004/000005/000016/000018） | 缺分片 != 从不分红：TR 会漏现金红利（偏保守）。按说明里的命令补拉 `--only dividend --codes ...` 再重跑 akbuild；报 0 也要确认 dividend 真的拉过 |
 
 - **另外两处不许忽略**：`行业分类是否PIT = 否`（今日快照，别拿它做历史行业中性化还不自知）；`厂商前复权列处置 = 已判定为前复权并被拒绝`（这条出现是好事）。
 - 耗时：**5-15 分钟**（几千个 parquet 读入 + 面板装配）。

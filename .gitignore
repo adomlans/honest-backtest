@@ -18,6 +18,7 @@ _sig*.py
 _smoke_report.py
 _go.ps1
 _*.txt
+_*.ps1txt
 run_all.pyc
 
 # --- 原始数据载荷不入库：体积大、可再生、且许可不允许再分发

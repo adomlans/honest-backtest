@@ -1,0 +1,23 @@
+{
+  "start": "20150101",
+  "end": "20251231",
+  "keys": [
+    "hist_sina"
+  ],
+  "n_codes": 6,
+  "written": 2,
+  "already_there": 0,
+  "failures": 4,
+  "empty_shards": 0,
+  "failures_by_key": {
+    "hist_sina": 4
+  },
+  "failures_by_kind": {
+    "其它(可能接口改版)": 4
+  },
+  "circuit_broken": [],
+  "akshare": "1.18.97",
+  "elapsed_sec": 86.7,
+  "at_local": "2026-12-07 19:17:51",
+  "note": "原样落盘，未改列名/未去重/未排序；加工只发生在 akbuild.py"
+}

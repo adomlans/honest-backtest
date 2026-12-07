@@ -270,3 +270,105 @@ def test_volume_unit_must_be_declared_and_matches_the_source():
 
     with pytest.raises(AK.SchemaError):
         build(volume_source="hist_qfq")                      # 认不出的来源：当场报错，不许静默降级
+
+
+# ---------------- B 股：宇宙是 A 股，剔除必须显式、可数、可复查 ----------------
+# 2026-12-07 真实清单里就有：上交所「终止上市」162 行里 7 行是 900xxx，深交所退市表 213 行里 23 行是 200xxx。
+# 第一次跑到真实清单时 akbuild 就崩在 board_of("900935")。修法只能是"认出并显式剔除"，
+# 不能是给 B 股编一个板块名塞进涨跌停表 —— 那会让可成交性掩码静默判错。
+def test_b_shares_are_named_not_silently_coded_as_a_board():
+    assert AK.is_b_share("900935") and AK.is_b_share("200053") and AK.is_b_share("420001")
+    assert not any(AK.is_b_share(c) for c in ["600000", "000001", "002415", "300001", "688001", "830799"])
+    with pytest.raises(AK.SchemaError) as e:
+        AK.board_of("900935")
+    msg = str(e.value)
+    assert "B 股" in msg and "900935" in msg, ("报错必须点名 B 股；把人引向『请显式给 board 列』会诱导别人加板块名：" + msg)
+
+
+def test_membership_and_delist_frames_drop_b_shares_and_report_the_count():
+    m = AK.membership_frame(pd.DataFrame({
+        "股票代码": ["600000", "900935", "300001", "200053"],
+        "上市日期": ["2010-01-01"] * 4,
+        "板块": ["沪市主板A股", "沪市B股", "创业板", "深市B股"]}))
+    assert list(m["code"]) == ["600000", "300001"], "B 股要么没被剔掉，要么把 A 股一起删了"
+    assert m.attrs["n_b_share_dropped"] == 2
+    assert sorted(m.attrs["b_share_dropped_examples"]) == ["200053", "900935"]
+
+    d = AK.delist_frame(pd.DataFrame({
+        "公司代码": ["900935", "600806", "200018"],
+        "暂停上市日期": ["2019-07-07", "2019-12-24", "2021-06-01"]}), what="delist_sh")
+    assert list(d["code"]) == ["600806"], "退市表里的 B 股必须在清单层就被剔掉，不许留到涨跌停那一步"
+    assert d.attrs["n_b_share_dropped"] == 2
+    assert set(d["board"]) <= set(PRICES.LIMIT_PCT), "留在宇宙里的板块必须都能查到涨跌停幅度"
+
+
+def test_build_panel_refuses_b_shares_that_leaked_past_the_list_layer():
+    """面板层再兜一道：就算有人误拉了 B 股行情、清单里也留下了它，也不许当普通 A 股装进面板。"""
+    hist = fake_raw()
+    hist["900935"] = hist[CODES[0]]                      # 假设行情拉到了 B 股
+    mb = AK.membership_frame(fake_membership())
+    leak = pd.DataFrame([dict(mb.iloc[0].to_dict(), code="900935", board="主板", delist_date=pd.NaT)])
+    mb = pd.concat([mb, leak], ignore_index=True)
+    with pytest.raises(AK.SchemaError) as e:
+        build(hist=hist, membership=mb)
+    msg = str(e.value)
+    assert "B 股" in msg and "900935" in msg, msg
+
+
+def test_fundamentals_rows_without_announce_date_are_dropped_and_counted():
+    """2026-12-07 真实数据：东财资产负债表里 1990~1993 那几期没有公告日。
+
+    剔掉不用是安全的（不引入前视），但整条流水线因为 1660 行里缺 4 行而装配失败是不能接受的：
+    所以这里盯两件事 —— 缺的行被剔了、而且剔了几行带着报告期范围进了 attrs（装配事实要用）。
+    """
+    raw = pd.DataFrame({
+        "股票代码": ["600000"] * 3,
+        "报告期": ["1990-12-31", "1991-12-31", "2019-03-31"],
+        "公告日期": [None, None, "2019-04-30"],
+        "净资产": [2.3e8, 5.7e8, 3.0e9]})
+    f = AK.fundamentals_frame(raw, what="balance_sheet")
+    assert len(f) == 1 and list(f["avail_date"]) == [pd.Timestamp("2019-04-30")], "缺公告日的行没被剔掉"
+    assert f.attrs["n_no_announce_date"] == 2
+    assert "1990" in f.attrs["no_announce_period_note"] and "1991" in f.attrs["no_announce_period_note"]
+
+    allbad = raw.drop(columns=["公告日期"]).assign(公告日期=[None, None, None])
+    with pytest.raises(AK.SchemaError):
+        AK.fundamentals_frame(allbad, what="balance_sheet")   # 整列全缺 = 列挑错了，必须停
+
+def test_bonus_ratio_is_per_10_shares_measured_on_a_real_ex_date():
+    """东财"送转总比例"是每 10 股口径：拿真实除权日反证，不除 10 会凭空造出 +606%。
+
+    凭证 = 盘上真实分片 data/raw/ak/{dividend,hist_raw}/000008.parquet：
+    2015-09-24 送转总比例 20.0 / 前收 26.57 / 当日实际收盘 8.94。
+    """
+    raw = pd.DataFrame({"除权除息日": ["2015-09-24"],
+                        "现金分红-现金分红比例": [0.0],
+                        "送转股份-送转总比例": [20.0]})
+    br = float(AK.dividend_frame(raw, "000008")["bonus_per_share"].iloc[0])
+    assert abs(br - 2.0) < 1e-12, "每10股送转20 → 每股比例应为 2.0"
+    ref = float(PRICES.ex_reference_close(
+        pd.DataFrame({"000008": [26.57]}),
+        bonus_ratio=pd.DataFrame({"000008": [br]})).iloc[0, 0])
+    assert abs(ref - 8.8567) < 1e-3, "参考价对不上真实除权参考价：口径又跑偏了"
+    assert abs(8.94 / ref - 1.0 - 0.0094) < 1e-3, "÷10 之后当日涨幅才回到正常量级"
+    phantom = 8.94 / (26.57 / (1.0 + 20.0)) - 1.0
+    assert phantom > 6.0, "钉住反例：漏除 10 = TR 白吃 +606%，此路已被测死"
+
+def test_missing_dividend_table_is_named_not_read_as_no_dividend():
+    """分红表分片没落盘，和这家公司从不分红，对 TR 指数是两件事。
+
+    静默把前者当成后者会让 TR 系统性偏低（偏保守），对账时只留下一句「我方收益比厂商低」——
+    000004 在 2023-06 的那条破口就是这么来的：它的 dividend 分片根本没拉下来。
+    """
+    victim = CODES[DAY["div"]]
+    assert victim in fake_div()
+    _, f1, _ = build()
+    row1 = f1.set_index("装配事实").loc["有日线但没有分红表的标的数"]
+    assert int(row1["值"]) == N_CODES - 1, "默认夹具里只有 1 只带分红表"
+    _, f2, _ = build(div={})
+    row2 = f2.set_index("装配事实").loc["有日线但没有分红表的标的数"]
+    assert int(row2["值"]) == N_CODES, "一只分红表都没有 = 必须报满"
+    assert victim in str(row2["说明"]), "要点名到具体代码，光给个数量半夜补不回来"
+    p3, f3, _ = build(div={c: fake_div()[victim] for c in CODES})
+    assert int(f3.set_index("装配事实").loc["有日线但没有分红表的标的数", "值"]) == 0
+    assert float(p3["cash_div"][victim].loc[IDX[200]]) == pytest.approx(0.5), "补上表就要写进 TR"

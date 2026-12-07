@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
@@ -125,8 +126,9 @@ def stage_raw(register: bool) -> str:
         reg = os.path.join(d, REG)
         rel = os.path.relpath(d, ROOT)
         if register and files:
-            io_raw.write_registry(d, reg)
-            print("  已写登记表 %s（%d 个文件）" % (os.path.join(rel, REG), len(files)))
+            written = io_raw.write_registry(d, reg)
+            print("  已写登记表 %s（载荷文件 %d 个 / 登记条目 %d 条；登记表自身不登记，见 KNOWN_BUGS.md N 节）"
+                  % (os.path.join(rel, REG), len(files), len(written["files"])))
         if not files:
             note("raw/" + name, SKIP, rel + " 为空：需要你自己下载/拉取，接口清单见 DATA_SOURCES.md")
             worst = SKIP
@@ -143,7 +145,9 @@ def stage_raw(register: bool) -> str:
             note("raw/" + name, FAIL, "登记表与磁盘不一致 %d 条（原始数据被改过 = 结论不可复现）" % len(bad))
             worst = FAIL
         else:
-            note("raw/" + name, PASS, "%d 个文件校验和全部一致" % len(files))
+            n_index = len(json.loads(io_open(reg))["files"])
+            note("raw/" + name, PASS, "载荷文件 %d 个，登记表 %d 条校验和全部一致（含 _probe/_failures 等元数据证据）"
+                 % (len(files), n_index))
     return worst
 
 
@@ -918,8 +922,9 @@ def main() -> int:
         for d in (RAW_KF, RAW_AK):
             fs = _data_files(d)
             if fs:
-                io_raw.write_registry(d, os.path.join(d, REG))
-                print("  %s: %d 个文件已登记" % (os.path.relpath(d, ROOT), len(fs)))
+                written = io_raw.write_registry(d, os.path.join(d, REG))
+                print("  %s: 载荷文件 %d 个 / 登记条目 %d 条（登记表自身不登记，见 KNOWN_BUGS.md N 节）"
+                      % (os.path.relpath(d, ROOT), len(fs), len(written["files"])))
             else:
                 print("  %s: 空目录" % os.path.relpath(d, ROOT))
         return 0

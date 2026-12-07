@@ -10,7 +10,7 @@
 | platform | Windows-11-10.0.26300-SP0 |
 | numpy | 2.1.3 |
 | pandas | 2.2.3 |
-| run_all.py mtime | 2026-12-06 16:07:34 |
+| run_all.py mtime | 2026-12-07 21:35:53 |
 | n_trap_samples | 8 |
 
 ## 合成面板 inventory

@@ -3,6 +3,7 @@
 为什么值得：akfetch/akbuild 是"你只在自己电脑上跑一次、跑挂了当天白干"的那类代码。
 这里不联网（akshare 一概不调用），只验证分片读写、清单合并、装配、报告落地、闸门生效。
 """
+import io
 import os
 import shutil
 import subprocess
@@ -46,7 +47,14 @@ def write_fake_raw(root: str, with_delist=True) -> str:
     main = T.fake_membership()
     put("list_sh_main", main[~main["退市日期"].notna()].drop(columns=["退市日期"]))
     if with_delist:
-        put("delist_sh", main[main["退市日期"].notna()][["股票代码", "股票简称", "退市日期"]])
+        dl = main[main["退市日期"].notna()][["股票代码", "股票简称", "退市日期"]]
+        # 真实清单里就掺着 B 股（上交所退市表 7 行 900xxx / 深交所 23 行 200xxx）：夹具必须带上它，
+        # 否则 akbuild 会像 2026-12-07 那样崩在 board_of("900935")，而测试还全绿。
+        dl = pd.concat([dl, pd.DataFrame({"股票代码": ["900935", "200053"],
+                                          "股票简称": ["样例沪B", "样例深B"],
+                                          "退市日期": ["2020-01-06", "2021-06-30"]})],
+                         ignore_index=True)
+        put("delist_sh", dl)
     for code, df in T.fake_raw().items():
         put("hist_raw", df, code)
         put("hist_hfq", pd.DataFrame({"日期": df["日期"],
@@ -150,3 +158,140 @@ def test_akfetch_helpers_offline(monkeypatch):
     argv2 = SimpleNamespace(codes_file=None, codes=None)
     got = m.resolve_codes(None, argv2, fails)
     assert "600000" in got and len(got) > 30, "宇宙应当来自清单表（含退市表）"
+
+
+def _load_akfetch(tag):
+    """脚本没有包名，只能按路径加载；tag 不同名，避免多次加载互相污染 sys.modules。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("akfetch_" + tag, os.path.join(ROOT, "scripts", "akfetch.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_akfetch_timeout_gate_is_retryable_not_hang():
+    """验“超时被翻译成可重试失败”，而不是静默挂死。
+
+    2026-12-07 实测：akshare 底层 requests 不带 timeout，一次 hist_raw 调用半开连接永久阻塞，
+    挂死 56 分钟、--retries 完全接不上（它只在抛异常之后才生效）。所以这里必须钉住两件事：
+    超时真的被 catch 住并重试到退避结束；最后如实写明是被门掐掉的，不是永久挂死。
+    """
+    import socket as _sock
+    m = _load_akfetch("timeout")
+    calls = []
+
+    def always_hang(**kw):
+        calls.append(kw)
+        raise _sock.timeout("timed out")
+
+    with pytest.raises(RuntimeError) as ei:
+        m.fetch(always_hang, {}, 2, 0.001, timeout=7.0)
+    msg = str(ei.value)
+    assert len(calls) == 3, "超时必须走重试，实际调了 %d 次" % len(calls)
+    assert "被 --timeout 门掐掉" in msg, msg
+    assert "试了 3 次" in msg, msg
+
+
+def test_akfetch_universe_warning_when_membership_dropped(monkeypatch):
+    """--only 漏带在市/退市清单时必须响：宇宙是这几张表拼出来的，不响就是整块市场静默消失。"""
+    m = _load_akfetch("uni")
+    msgs = []
+    monkeypatch.setattr(m, "log", msgs.append)
+    keys = [e for e in AK.ENDPOINTS if e["key"] == "hist_raw"]
+    m.universe_warning(SimpleNamespace(only=["hist_raw"]), keys)
+    assert any("宇宙警告" in x for x in msgs), msgs
+    assert any("list_sh_main" in x for x in msgs), msgs
+    msgs2 = []
+    monkeypatch.setattr(m, "log", msgs2.append)
+    m.universe_warning(SimpleNamespace(only=None), keys)      # 不限定 --only = 清单全部在场，不该告
+    assert msgs2 == [], msgs2
+    msgs3 = []
+    monkeypatch.setattr(m, "log", msgs3.append)
+    # 自带 --codes 时宇宙不来自清单，这条警告是假警报
+    m.universe_warning(SimpleNamespace(only=["hist_sina"], codes="600000,000002", codes_file=None), keys)
+    assert msgs3 == [], msgs3
+
+
+def test_akfetch_circuit_breaker_stops_a_dead_endpoint():
+    """被风控的端点不许把墙钟烧光：连续 N 只全失败就熔断，成功一次复位，阈值 0 = 关掉。
+
+    2026-12-07 实测：--retries 6 时一只全失败要退避 ~6.5 分钟，心跳里外推出 37807 分钟，
+    人只能干等着。熔断是止血：连续 3 只不通就判死这条路，把时间留给能通的端点。
+    """
+    m = _load_akfetch("breaker")
+    streak, dead = {}, {}
+    assert [m.note_attempt(streak, dead, "hist_raw", False, 3) for _ in range(3)] == [False, False, True]
+    assert "hist_raw" in dead and streak["hist_raw"] == 3
+    assert m.note_attempt(streak, dead, "hist_raw", False, 3) is False   # 只熔断一次，不重复刷屏
+    assert m.note_attempt(streak, dead, "hist_raw", True, 3) is False    # 通了就复位
+    assert streak["hist_raw"] == 0
+    s2, d2 = {}, {}
+    for _ in range(9):
+        m.note_attempt(s2, d2, "hist_hfq", False, 0)                     # --max-consec-fail 0
+    assert d2 == {}, "阈值 0 必须等于关掉熔断"
+
+
+def test_akfetch_heartbeat_does_not_extrapolate_eta_from_one_code():
+    """第 1 只含着全部超时退避，拿它外推 ETA 会打出几万分钟：冷启动阶段宁可不报。"""
+    m = _load_akfetch("eta")
+    cold = m.heartbeat_line(1, 30, 380.0, 1, 0)
+    assert "剩余约" not in cold, cold
+    assert "不报 ETA" in cold, cold
+    warm = m.heartbeat_line(10, 30, 600.0, 1, 0)
+    assert "剩余约 1200" in warm, warm
+    assert "1.0 只/分钟" in warm, warm
+
+
+def test_akfetch_classifies_soft_refusal_separately_from_network_refusal():
+    """三类失败必须分开：网络拒绝=等一会儿再来，软拒答=同一秒重试也是空，其它=可能接口改版。
+
+    2026-12-07 14:04 起实测：dividend 报 `TypeError: 'NoneType' object is not subscriptable`、
+    balance_sheet 报 `KeyError: 'data'`，而同一函数前一天刚成功落盘 14 片 —— 是软拒答不是列名改版。
+    混成一类就会把「该等」判成「该改代码」，反之亦然。
+    """
+    m = _load_akfetch("classify")
+    assert m.classify(ConnectionError("(Connection aborted.) RemoteDisconnected(...)")) == "网络拒绝"
+    assert m.classify(KeyError("data")) == "软拒答(响应无载荷)"
+    assert m.classify(TypeError("'NoneType' object is not subscriptable")) == "软拒答(响应无载荷)"
+    assert m.classify(RuntimeError("x（>30s 无响应，被 --timeout 门掐掉：可重试，不是永久挂死）")) == "网络拒绝"
+    assert m.classify(AK.SchemaError("端点 x 缺列 code")) == "其它(可能接口改版)", "列名改版不许被算成瞬时错误"
+    # 新浪对已摘牌代码回空 body：`JSONDecodeError: No value to decode`，不是接口改版（12-07 19:16 实测 4/4）
+    import json as _j
+    assert m.classify(_j.JSONDecodeError("No value to decode", "", 0)) == "软拒答(响应无载荷)"
+    assert m.classify(ValueError("No JSON object could be decoded")) == "软拒答(响应无载荷)"
+
+
+def test_akfetch_cell_budget_gives_up_instead_of_burning_thirteen_minutes():
+    """一格最坏 780 秒是实测出来的：必须能按墙钟预算放弃这一格，而不是把重试次数跑满。"""
+    m = _load_akfetch("budget")
+    calls = []
+
+    def refuse(**kw):
+        calls.append(1)
+        raise ConnectionError("(Connection aborted.) RemoteDisconnected('Remote end closed connection')")
+
+    with pytest.raises(RuntimeError) as ei:
+        m.fetch(refuse, {}, 6, 0.1, timeout=30.0, budget=0.05)   # 退避一次就超预算
+    assert len(calls) == 1, "超预算后不许把 7 次重试跑满，实际调了 %d 次" % len(calls)
+    assert "放弃这一格" in str(ei.value), str(ei.value)
+    assert "网络拒绝" in str(ei.value), str(ei.value)           # 失败信息自带分类
+
+
+def test_akbuild_drops_b_shares_from_the_universe_and_says_so(built):
+    """夹具里的 2 只 B 股必须被剔出宇宙，而且数量要落在 stdout + BUILD_REPORT 两处。
+
+    看不见的剔除等于静默修改宇宙：所以这里盯的是"报了几个"，不是"有没有报错"。
+    """
+    r, raw, proc = built
+    out = (r.stdout or "") + (r.stderr or "")
+    line = [l for l in out.splitlines() if "B 股" in l]
+    assert line, "akbuild 没把剔除 B 股这件事打出来：" + out[-600:]
+    assert "2 只" in line[0], line[0]
+    rep = io.open(os.path.join(proc, "BUILD_REPORT.md"), encoding="utf-8").read()
+    assert "剔出宇宙的 B 股" in rep, "剔除数量没进装配事实：终端日志会滚掉，报告才是凭证"
+    import pickle
+    panel = pickle.load(open(os.path.join(proc, "panel.pkl"), "rb"))
+    bad = [c for c in panel["close"].columns if str(c).startswith(("900", "200", "420"))]
+    assert not bad, "B 股混进了面板：" + str(bad)
+    bad2 = [c for c in panel["membership"]["code"] if str(c).startswith(("900", "200", "420"))]
+    assert not bad2, "B 股混进了宇宙表：" + str(bad2)

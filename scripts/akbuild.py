@@ -61,6 +61,7 @@ def load_per(key, codes):
 def build_membership(codes_hint=None):
     """在市清单 + 退市清单 -> 一张带 delist_date 的宇宙表。缺一块就明说缺一块。"""
     frames, have, miss, n_pad = [], [], [], 0
+    n_b, b_eg = 0, []      # B 股：剔了多少、样例是谁（评审要能在 stdout 里看见剔除是显式规则）
     for key, is_delist in (("list_sh_main", False), ("list_sh_kcb", False), ("list_sz", False),
                            ("list_bj", False), ("delist_sh", True), ("delist_sz", True)):
         df = load_glob(key)
@@ -78,6 +79,8 @@ def build_membership(codes_hint=None):
             m = AK.membership_frame(df, what=key)
             m["delist_date"] = pd.NaT
         n_pad += int(m.attrs.get("n_code_padded", 0) or 0)
+        n_b += int(m.attrs.get("n_b_share_dropped", 0) or 0)
+        b_eg += list(m.attrs.get("b_share_dropped_examples") or [])
         frames.append(m)
         have.append("%s(%d)" % (key, len(m)))
     if not frames:
@@ -93,7 +96,13 @@ def build_membership(codes_hint=None):
     log("宇宙表：%s ；缺失清单 %s" % (", ".join(have), miss or "无"))
     if n_pad:
         log("  其中代码被补零/截断 %d 处（实测深市清单把 000001 给成 1）：补零是还原，但数量会进装配事实" % n_pad)
-    return memb, miss, n_pad
+    if n_b:
+        log("  剔出宇宙 B 股 %d 只（样例 %s）：900 沪B 美元计价 / 200 深B 港币计价，投资者范围与流动性都不同，"
+            "涨跌停表 LIMIT_PCT 也没有它 —— 这是显式剔除规则（写进 DATA_SOURCES/KNOWN_BUGS），不是漏拉数据"
+            % (n_b, ", ".join(b_eg[:5])))
+    else:
+        log("  剔出宇宙 B 股 0 只：本轮清单里没有 900/200/420 前缀代码")
+    return memb, miss, n_pad, n_b
 
 
 def build_fundamentals(bs: dict):
@@ -124,6 +133,8 @@ def main() -> int:
     ap.add_argument("--industry-pit", action="store_true",
                     help="仅当行业表真的带生效日期时才加；加了就是在对评审承诺")
     ap.add_argument("--cash-scale", type=float, default=10.0, help="每10股口径→每股的除数")
+    ap.add_argument("--bonus-scale", type=float, default=10.0,
+                    help="送转总比例每10股口径→每股比例的除数（实测 ÷10，别手改）")
     ap.add_argument("--min-history", type=int, default=120)
     ap.add_argument("--alias", action="append", default=[], help="临时补列名 field=真实列名，可重复")
     ap.add_argument("--out", default=os.path.join(PROC, "panel.pkl"))
@@ -153,7 +164,7 @@ def main() -> int:
     if cal is None:
         raise SystemExit("缺交易日历分片（trade_calendar）：先 akfetch --only trade_calendar")
 
-    memb, miss, n_pad = build_membership()
+    memb, miss, n_pad, n_b = build_membership()
     codes = list(memb["code"])
     hist_all = load_per("hist_raw", codes)
     if not hist_all:
@@ -192,8 +203,9 @@ def main() -> int:
         hist, membership=memb, div=div, qfq=qfq, industry=ind_map, fundamentals=fund,
         mv=mv or None, calendar_dates=cal, start=argv.start, end=argv.end,
         industry_is_pit=argv.industry_pit, cash_scale=argv.cash_scale,
+        bonus_scale=argv.bonus_scale,
         min_history_days=argv.min_history, require_delist=not argv.allow_snapshot,
-        code_padding=n_pad, volume_source=argv.volume_source)
+        code_padding=n_pad, b_share_dropped=n_b, volume_source=argv.volume_source)
 
     # 装配完立刻做两条真数据自检：能不能跑、和厂商后复权对不对得上
     extra = []

@@ -1,0 +1,21 @@
+{
+  "seed": "w1-delist-v1",
+  "n_universe_delisted_in_window": 233,
+  "n_sampled": 80,
+  "excluded": "B 股 200xxx/900xxx（symbol 口径未实测）",
+  "per_year": {
+    "2015": 2,
+    "2016": 1,
+    "2017": 2,
+    "2018": 2,
+    "2019": 3,
+    "2020": 5,
+    "2021": 7,
+    "2022": 15,
+    "2023": 15,
+    "2024": 18,
+    "2025": 10
+  },
+  "source": "data/raw/ak/delist_sh.parquet + delist_sz.parquet",
+  "written": "2026-12-07 20:33:40"
+}

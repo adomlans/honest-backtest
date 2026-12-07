@@ -18,11 +18,11 @@
 from __future__ import annotations
 
 import argparse
-import json
 import io
 import json
 import os
 import random
+import socket
 import sys
 import time
 
@@ -35,6 +35,7 @@ from w1 import io_raw  # noqa: E402
 OUT = os.path.join(ROOT, "data", "raw", "ak")
 FAIL_PATH = os.path.join(OUT, "_failures.json")
 META_PATH = os.path.join(OUT, "_fetch_meta.json")
+EMPTY_PATH = os.path.join(OUT, "_empties.json")
 LIST_KEYS = ("list_sh_main", "list_sh_kcb", "list_sz", "list_bj", "delist_sh", "delist_sz")
 
 
@@ -51,15 +52,67 @@ def shard_path(key: str, code=None) -> str:
     return os.path.join(d, str(code).zfill(6) + ext)
 
 
-def fetch(fn, kw, retries, base_sleep):
+def classify(exc):
+    """把异常分成三类，因为「怎么办」不一样：网络拒绝=换时段/降并发；软拒答=同一条请求被空返回，
+    重试到死也是空；其它=可能是接口改版，必须停下来看，不许当成瞬时错误一路重试。
+
+    2026-12-07 实测：东财被风控时 dividend 报 `TypeError: NoneType object is not subscriptable`、
+    balance_sheet 报 `KeyError: data` —— HTTP 200 但响应里没有 data 节点。这两个不是列名改版
+    （同一函数前一天刚成功落盘 14 片），是软拒答；混在一起统计就会把「该等」判成「该改代码」。
+    """
+    t = type(exc).__name__
+    m = str(exc)
+    if t in ("ConnectionError", "ConnectionResetError", "RemoteDisconnected", "timeout",
+             "TimeoutError", "ReadTimeout", "ConnectTimeout", "ChunkedEncodingError") or \
+       "Connection aborted" in m or "ConnectionResetError" in m or "被 --timeout 门掐掉" in m:
+        return "网络拒绝"
+    # JSONDecodeError 的两个消息都是「响应是空的/不是 JSON」：新浪对已摘牌代码就这么回（19:16 实测）。
+    if t in ("KeyError", "TypeError", "IndexError", "AttributeError", "ValueError", "JSONDecodeError") and (
+            "data" in m or "NoneType" in m or "not subscriptable" in m or "Expecting value" in m
+            or "No value to decode" in m or "No JSON object" in m
+            or "No objects to concatenate" in m or "0 for row" in m):
+        return "软拒答(响应无载荷)"
+    return "其它(可能接口改版)"
+
+
+def fetch(fn, kw, retries, base_sleep, timeout=30.0, budget=0.0):
+    """一次调用最多卡 timeout 秒。
+
+    不能没有 timeout：akshare 底层 requests 不带 timeout，2026-12-07 实测一次 hist_raw
+    调用挂死 56 分钟（进程累计 CPU 2.5s、屏幕一句话不说）。挂死不抛异常，
+    --retries 根本接不上；只有 socket 超时把它变成可重试失败，重试才有意义。
+    """
     last = None
+    last_exc = None
+    t0 = time.time()
     for i in range(retries + 1):
+        if budget and i and (time.time() - t0) > budget:
+            # 一格的墙钟预算：实测 --retries 6 + 6s 退避时一格最坏 780 秒，
+            # 30 只 x 4 类就是几个小时，而这一格大概率永远拉不到。超预算就放弃并如实记账。
+            raise RuntimeError("%s [%s] | 试了 %d 次、共 %.0fs：已达 --cell-budget %.0fs，放弃这一格"
+                               % (last, classify(last_exc), i, time.time() - t0, budget))
         try:
             return fn(**kw)
         except Exception as exc:                        # 接口失败是常态：退避重试，最后如实记录
+            last_exc = exc
             last = type(exc).__name__ + ": " + str(exc)[:180]
+            if isinstance(exc, (socket.timeout, TimeoutError)):
+                last += "（>%.0fs 无响应，被 --timeout 门掐掉：可重试，不是永久挂死）" % timeout
             time.sleep(base_sleep * (2 ** i) + random.uniform(0, base_sleep))
-    raise RuntimeError(last or "unknown")
+    raise RuntimeError("%s [%s] | 试了 %d 次、共 %.0fs"
+                     % (last or "unknown", classify(last_exc), retries + 1, time.time() - t0))
+
+
+def universe_warning(argv, keys):
+    """宇宙是磁盘上那几张在市/退市清单拼出来的：--only 少带一张 = 整块市场缺席。"""
+    if not argv.only or getattr(argv, "codes", None) or getattr(argv, "codes_file", None):
+        return                      # --codes 自带宇宙时这张警告是假警报，只会淹掉真正的红点
+    have = set(e["key"] for e in keys)
+    miss = [k for k in LIST_KEYS if k not in have]
+    if miss:
+        log("宇宙警告：本次没拉清单 %s" % ", ".join(miss))
+        log("  宇宙 = 在市清单 + 退市清单拼出来的，少一张就整块缺市场（2026-12-07 实测漏 list_sh_main/list_sh_kcb，")
+        log("  剩下的宇宙只有 3632 只，少了沪市在市 2319 只）：这样的冒样只能验链路，不许进判据 3。")
 
 
 def resolve_codes(ak, argv, failures):
@@ -117,6 +170,37 @@ def apply_sample(codes, argv, log):
     return picked
 
 
+def note_attempt(streak, dead, key, ok, threshold):
+    """记一只的成败；连续失败到阈值就把这个端点熔断。返回 True 仅当【本次】新触发熔断。
+
+    为什么不许一路重试到底：接口被风控时 --retries 6 的退避（base*2**i）加起来
+    每只吃掉 ~6.5 分钟，30 只跑完几个小时全无产出，而且屏幕看起来像在干活。
+    连续 N 只全失败已经足够判定「这条路此刻不通」，把剩下的墙钟留给能通的端点。
+    空表（接口通了但零行）算连通、不算失败：这里探的是通路，不是数据量。
+    """
+    if ok:
+        streak[key] = 0
+        return False
+    streak[key] = streak.get(key, 0) + 1
+    if threshold and streak[key] >= threshold and key not in dead:
+        dead[key] = streak[key]
+        return True
+    return False
+
+
+def heartbeat_line(done, total, elapsed, n_fail, n_empty, eta_after=5):
+    """心跳行。前 eta_after 只不报 ETA：第 1 只含着全部超时退避，拿它外推会打出几万分钟。"""
+    rate = done / max(elapsed, 1e-9)
+    stamp = time.strftime("%H:%M:%S")
+    if done < eta_after:
+        return ("  [%s] %d/%d 只；失败 %d；空分片 %d"
+                "（前 %d 只不报 ETA：第 1 只含重试退避，外推会算出几万分钟的假数字）"
+                % (stamp, done, total, n_fail, n_empty, eta_after))
+    return ("  [%s] %d/%d 只；%.1f 只/分钟；剩余约 %.0f 分钟；失败 %d；空分片 %d"
+            % (stamp, done, total, rate * 60, (total - done) / max(rate, 1e-9),
+               n_fail, n_empty))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", default="20150101")
@@ -136,10 +220,26 @@ def main() -> int:
     ap.add_argument("--sleep", type=float, default=2.0,
                     help="每次调用后的最小间隔（秒）。2026-12-06 实测：0.6s 与 4s 节奏下东财 hist 全被拒，12s 节奏下同批端点 4/4 通过 —— 先小样本慢节奏跑通再说全量")
     ap.add_argument("--retries", type=int, default=2)
+    ap.add_argument("--timeout", type=float, default=30.0,
+                    help="socket 全局超时门（秒）：akshare 自己不带 timeout，2026-12-07 实测一次调用能挂死 56 分钟")
+    ap.add_argument("--cell-budget", dest="cell_budget", type=float, default=120.0,
+                    help="一格（一个端点 x 一只票）最多烧这么多秒就放弃（0 = 不限）。"
+                         "2026-12-07 实测：--retries 6 + --sleep 6 时一格最坏 780 秒，"
+                         "30 只 x 4 类的冒样跑了 5 小时只出 10 个分片")
+    ap.add_argument("--heartbeat", type=int, default=1,
+                    help="每 N 只打一行心跳（1 = 每只都响）。原来是满 20 只才打一行，30 只冒样全程沉默 = 看起来像卡死")
+    ap.add_argument("--max-consec-fail", type=int, default=3,
+                    help="同一个端点连续 N 只全失败就当场熔断、本次不再打它（0 = 不熔断）。"
+                         "2026-12-07 实测：被风控时 --retries 6 光退避就吃掉每只 ~6.5 分钟，"
+                         "30 只 x 4 类能纯烧在死端点上几个小时而不产出")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--dry-run", action="store_true",
                     help="一个请求都不发：把本次到底要发多少次、跳过多少已存在分片、要多久打出来")
     argv = ap.parse_args()
+
+    socket.setdefaulttimeout(argv.timeout)          # akshare 不带 timeout，只能给全局装一个门
+    log("[超时门] 任何一次 socket 操作超过 %.0f 秒就抛可重试异常；心跳每 %d 只一行"
+        % (argv.timeout, max(argv.heartbeat, 1)))
 
     try:
         import akshare as ak
@@ -164,6 +264,7 @@ def main() -> int:
 
     if argv.dry_run:                              # 不联网、不写盘：只把计划摊开
         codes = apply_sample(resolve_codes(ak, argv, []), argv, log)
+        universe_warning(argv, keys)
         glob_keys = [e for e in keys if e["scope"] == "once"]
         per_keys = [e for e in keys if e["scope"] == "per_code"]
         g_have = [e["key"] for e in glob_keys if os.path.exists(shard_path(e["key"]))]
@@ -190,6 +291,26 @@ def main() -> int:
 
     t_start = time.time()
     written = skipped = 0
+    empties = []                                    # 接口通了但零行：续跑会被当已拉过
+    fail_logged = {}
+    fail_by_kind = {}         # 网络拒绝 / 软拒答 / 其它：处置完全不同，不许混成一个总数
+    fail_by_key = {}          # 端点 -> 本次失败次数（收尾按端点摊开，别只报一个总数）
+    streak = {}               # 端点 -> 连续失败只数（一次成功就归零）
+    dead = {}                 # 端点 -> 已熔断（本次不再发请求）
+    blocked = {}              # 端点 -> 熔断后跳过的格子数
+
+    def note_failure(key, code, exc):
+        kind = classify(exc)
+        failures.append({"key": key, "code": str(code), "error": str(exc)[:200], "kind": kind})
+        fail_by_key[key] = fail_by_key.get(key, 0) + 1
+        fail_by_kind[kind] = fail_by_kind.get(kind, 0) + 1
+        c = fail_logged.get(key, 0)
+        if c < 8:
+            log("  ! %-18s %-8s 失败 %s" % (key, code, str(exc)[:110]))
+            fail_logged[key] = c + 1
+        elif c == 8:
+            log("  ! %-18s 同类失败已记 8 条，后续只计数不再打印" % key)
+            fail_logged[key] = c + 1
 
     def call(e, code=None, extra=None):
         fn = getattr(ak, e["func"], None)
@@ -210,7 +331,7 @@ def main() -> int:
                 kw[k] = argv.end
             elif v == "<行业名>":
                 kw[k] = extra or "小金属"
-        return fetch(fn, kw, argv.retries, argv.sleep)
+        return fetch(fn, kw, argv.retries, argv.sleep, argv.timeout, argv.cell_budget)
 
     # 1) 全局表（once / industry）
     glob_keys = [e for e in keys if e["scope"] in ("once",)]
@@ -224,10 +345,15 @@ def main() -> int:
             df = call(e)
             if AK.write_any(df, p, argv.overwrite):
                 written += 1
-            log("  %-18s %s" % (e["key"], str(df.shape)))
+            if df is None or len(df) == 0:
+                empties.append({"key": e["key"], "code": "-",
+                                "shape": str(getattr(df, "shape", None))})
+                log("  %-18s %s 空表：算已拉过，但里面一行都没有（已记入 _empties.json）"
+                    % (e["key"], str(getattr(df, "shape", None))))
+            else:
+                log("  %-18s %s" % (e["key"], str(df.shape)))
         except Exception as exc:
-            failures.append({"key": e["key"], "code": "-", "error": str(exc)[:200]})
-            log("  %-18s 失败 %s" % (e["key"], str(exc)[:80]))
+            note_failure(e["key"], "-", exc)
         time.sleep(argv.sleep)
 
     # 2) 行业成分（逐行业，很慢；--only 里点名才做）
@@ -257,6 +383,7 @@ def main() -> int:
 
     # 3) 逐只
     codes = apply_sample(resolve_codes(ak, argv, failures), argv, log)
+    universe_warning(argv, keys)
     per_keys = [e for e in keys if e["scope"] == "per_code"]
     n = len(codes) * max(len(per_keys), 1)
     log("\n[3/3] 逐只拉取：%d 只 x %d 类 = %d 次调用，预计 ≥ %.0f 分钟"
@@ -264,7 +391,11 @@ def main() -> int:
     done = 0
     for code in codes:
         for e in per_keys:
-            p = shard_path(e["key"], code)
+            key = e["key"]
+            if key in dead:                                 # 已熔断：不再烧墙钟
+                blocked[key] = blocked.get(key, 0) + 1
+                continue
+            p = shard_path(key, code)
             if os.path.exists(p) and not argv.overwrite:
                 skipped += 1
                 continue
@@ -272,21 +403,32 @@ def main() -> int:
                 df = call(e, code)
                 if AK.write_any(df, p, argv.overwrite):
                     written += 1
+                if df is None or len(df) == 0:
+                    empties.append({"key": key, "code": str(code),
+                                    "shape": str(getattr(df, "shape", None))})
+                note_attempt(streak, dead, key, True, argv.max_consec_fail)
             except Exception as exc:
-                failures.append({"key": e["key"], "code": str(code), "error": str(exc)[:200]})
+                note_failure(key, code, exc)
+                if note_attempt(streak, dead, key, False, argv.max_consec_fail):
+                    log("  × %s 连续 %d 只全失败（%s）-> 本次熔断，剩下的只不再打它"
+                        % (key, streak[key], classify(exc)))
             time.sleep(argv.sleep * random.uniform(0.5, 1.5))
         done += 1
-        if done % 20 == 0:
-            el = time.time() - t_start
-            rate = done / max(el, 1e-9)
-            log("  %d/%d 只；%.1f 只/分钟；剩余约 %.0f 分钟；失败 %d" %
-                (done, len(codes), rate * 60, (len(codes) - done) / max(rate, 1e-9), len(failures)))
+        if done % max(argv.heartbeat, 1) == 0 or done == len(codes):
+            log(heartbeat_line(done, len(codes), time.time() - t_start,
+                               len(failures), len(empties)))
 
     with open(FAIL_PATH, "w", encoding="utf-8") as f:
         json.dump(failures, f, ensure_ascii=False, indent=2)
+    with open(EMPTY_PATH, "w", encoding="utf-8") as f:
+        json.dump(empties, f, ensure_ascii=False, indent=2)
     meta = {"start": argv.start, "end": argv.end, "keys": [e["key"] for e in keys],
             "n_codes": len(codes), "written": written, "already_there": skipped,
-            "failures": len(failures), "akshare": getattr(ak, "__version__", "?"),
+            "failures": len(failures), "empty_shards": len(empties),
+            "failures_by_key": dict(sorted(fail_by_key.items())),
+            "failures_by_kind": dict(sorted(fail_by_kind.items())),
+            "circuit_broken": sorted(dead),
+            "akshare": getattr(ak, "__version__", "?"),
             "elapsed_sec": round(time.time() - t_start, 1),
             "at_local": time.strftime("%Y-%m-%d %H:%M:%S"),
             "note": "原样落盘，未改列名/未去重/未排序；加工只发生在 akbuild.py"}
@@ -295,10 +437,30 @@ def main() -> int:
     io_raw.write_registry(OUT, os.path.join(OUT, "_registry.json"))
     log("\n写入 %d 个分片，跳过已存在 %d 个，失败 %d 条（明细 data/raw/ak/_failures.json）"
         % (written, skipped, len(failures)))
+    log("空分片 %d 个（接口通了但零行）：data/raw/ak/_empties.json"
+        % len(empties))
+    log("  空分片也算已拉过、续跑会跳过：换窗口/换端点要 --overwrite 或先删对应分片")
     log("登记表已更新：data/raw/ak/_registry.json")
     log("下一步：python scripts/akbuild.py --start %s --end %s" % (argv.start, argv.end))
     if failures:
         log("有失败项：先修端点/参数再补拉（这个脚本会自动跳过已存在的分片，重跑即续传）")
+    if fail_by_kind:
+        log("失败按类型分：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(fail_by_kind.items())))
+        log("  网络拒绝=换时段/降并发再来；软拒答=HTTP 200 但响应里没 data 节点，同一秒重试也是空，"
+            "别把它当列名改版去改代码；其它=可能接口改版，停下来读 traceback，别一路重试到底")
+    if fail_by_key:
+        log("失败按端点分：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(fail_by_key.items())))
+    if blocked:
+        log("熔断后跳过的格子：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(blocked.items())))
+    if dead:
+        log("本次被熔断的端点：%s" % ", ".join(sorted(dead)))
+        log("  熔断 != 永久不通：2026-12-06 19:24 那轮 hist_raw 一次就通、hist_hfq 7 次全拒；"
+            "12-07 上午反过来。同一台机器同一批端点，换时段结果就变 —— 换时段 + --sleep 12 单点再试：")
+        log("    python scripts/akfetch.py --only %s --limit 3 --retries 2 --sleep 12 --timeout 30"
+            % " ".join(sorted(dead)))
+    if "hist_raw" in dead or "hist_hfq" in dead:
+        log("  hist_raw / hist_hfq 有一条不通 => 判据 2 的两路对账做不成，判据 2 只能红着："
+            "不许拿合成数据、也不许拿新浪单源冒充「两路对账」")
     hd = os.path.join(OUT, "hist_raw")
     n_raw = len(os.listdir(hd)) if os.path.isdir(hd) else 0
     if n_raw == 0:
