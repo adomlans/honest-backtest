@@ -29,6 +29,11 @@ class SchemaError(RuntimeError):
     """接口列名与候选表对不上。宁可停下报错，也不许猜列。"""
 
 
+class AllDatesUnparseable(SchemaError):
+    """分红表有行，但没有一行能解析出除权除息日：多半是这家公司从没实施过分红
+    （新浪 进度=不分配 那些行根本没有除权日），而不是列挑错了 —— 列真的不存在时 pick 已经先报错。
+    分开是因为两件事的处置相反：前者是「查过确实是零」，后者才要停下来查列名。"""
+
 # ---------------- 列名候选表：接口改版时只有这里可以改 ----------------
 # 候选列名全部来自本机 akshare 1.18.97 的实测返回（探测时间 2026-12-06，样例落盘在
 # data/raw/ak/probe/<key>.csv，回归测试 tests/test_probe_fixtures.py 直接吃这些样例）。
@@ -70,12 +75,23 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "total_mv": ("总市值", "总市值(元)", "当日总市值", "value"),
 }
 
+# 送转比例两家的给法不一样，不能靠候选表的第一命中列处理（候选表只认一列）：
+#   东财直接给合并好的 送转股份-送转总比例；新浪拆成 送股 / 转增 两列。
+# 2026-12-08 验尸（盘上 23 张新浪分红分片共 584 行）：送股>0 且 转增=0 有 88 行、
+#   转增>0 且 送股=0 有 34 行、两者都>0 有 21 行 —— 只取 送股 会把 34 条送转整个丢掉。
+#   最狠的一条是 000018 2016-06-07：送股=0 / 转增=28（1 股变 3.8 股），前收 46.98、
+#   当日实际收盘 11.86 —— 按候选表首命中（送股=0）算，这次拆股在 TR 指数里彻底消失。
+BONUS_COMBINED = ("送转股份-送转总比例", "送转股比例", "每10股送转", "送转")
+BONUS_PARTS = ("送股", "转增")
+
 # 命中这些列时口径并不等价：不拦装配（拦了就等于放弃这条数据源），但偏差必须进报告。
 ALIAS_CAVEATS: dict[str, str] = {
     "暂停上市日期": "上交所退市表只给暂停上市日期：它早于真实摘牌日（暂停到终止通常隔数月以上），"
                     "退市股会提前离开宇宙 => 幸存者偏差纠正不足，方向偏乐观",
     "value": "百度总市值只有 date/value 两列、列名不带单位：单位与口径（含不含限售/B 股）必须抽查核对后才能进 size 因子",
-    "送股": "新浪分红把送转拆成 送股/转增 两列，pick 只会取到 送股 => 低估送转；新浪这条只作对账，TR 指数走东财",
+    "送股": "新浪分红没有 送转总比例 一列，bonus 取 送股+转增 两列之和（只取 送股 会丢掉 000018 "
+            "2016-06-07 那次 送股0/转增28 的拆股）；新浪只在东财 dividend 缺分片时作回退源进 TR，"
+            "跨源拼同一条序列必须逐条点名（见 KNOWN_BUGS 与装配事实「分红表来源与回退」）",
     "TOTAL_PARENT_EQUITY": "东财财务报表是大写英文字段：口径=归属母公司所有者权益合计；含少数股东的 TOTAL_EQUITY 不要用",
 }
 # 故意不进候选表的列（写在这而不是塞回 ALIAS_CAVEATS，因为候选表里根本没有它）：
@@ -455,23 +471,41 @@ def dividend_frame(raw: pd.DataFrame, code: str, cash_scale: float = 10.0,
     """
     f = ["ex_date"]
     have = [c for c in list(raw.columns)]
-    for cand in ALIASES["cash_per_share"]:
-        if cand in have:
-            f.append("cash_per_share")
-            break
-    for cand in ALIASES["bonus_per_share"]:
-        if cand in have:
-            f.append("bonus_per_share")
-            break
+    cash_col = next((c for c in ALIASES["cash_per_share"] if c in have), None)
+    if cash_col:
+        f.append("cash_per_share")
+    bonus_col = next((c for c in BONUS_COMBINED if c in have), None)
+    bonus_parts = [] if bonus_col else [c for c in BONUS_PARTS if c in have]
     got = pick(raw, f, what="dividend[" + str(code) + "]")
-    out = pd.DataFrame(index=_date_index(got, field="ex_date"))
-    for c in ("cash_per_share", "bonus_per_share"):
-        if c in got.columns:
-            v = _to_num(got[c])
-            v = v / (cash_scale if c == "cash_per_share" else bonus_scale)
-            # 必须用 to_numpy 赋值：out 的索引已经是除息日，直接赋 Series 会按整数索引对齐成 NaN。
-            # 这个坑会让整张分红表静默变成 0（分红被吃掉），所以配套测试盯着具体金额而不是"有没有数"。
-            out[c] = v.to_numpy()
+    # 除权除息日解析不出来的行只能丢：没有除权日的记录落不到某一天的参考价上。
+    # 新浪分红表里 进度=不分配 那些行根本没有除权日（2026-12-08 实测 000004 有 22/29 行是 None），
+    # 旧实现把「有行解析失败」当成列名改版整张表报错，等于把新浪这条回退路径堵死。
+    # 丢掉的行数进 attrs，由装配事实披露；整列都解析不出来才升级成 AllDatesUnparseable。
+    ex = pd.to_datetime(got["ex_date"], errors="coerce")
+    keep = ex.notna().to_numpy()
+    n_no_exdate = int((~keep).sum())
+    if not keep.any():
+        raise AllDatesUnparseable(
+            "dividend[" + str(code) + "] 共 %d 行，除权除息日整列解析失败（列挑错了？口径变了？"
+            " 还是从来没实施过分红？）" % len(got))
+    out = pd.DataFrame(index=pd.DatetimeIndex(ex.to_numpy()[keep]))
+    # 必须用 to_numpy 赋值：out 的索引已经是除息日，直接赋 Series 会按整数索引对齐成 NaN。
+    # 这个坑会让整张分红表静默变成 0（分红被吃掉），所以配套测试盯着具体金额而不是「有没有数」。
+    if cash_col:
+        out["cash_per_share"] = (_to_num(got["cash_per_share"]) / cash_scale).to_numpy()[keep]
+    if bonus_col:
+        out["bonus_per_share"] = (_to_num(raw[bonus_col]) / bonus_scale).to_numpy()[keep]
+    elif bonus_parts:
+        # 分项列：一项是 NaN、另一项是数 -> 按 0 处理（新浪的 送股/转增 经常一边空一边有）。
+        acc = None
+        for c in bonus_parts:
+            v = _to_num(raw[c])
+            acc = v if acc is None else acc.fillna(0.0) + v.fillna(0.0)
+        out["bonus_per_share"] = (acc / bonus_scale).to_numpy()[keep]
+    out.attrs["cash_col"] = cash_col or ""
+    out.attrs["bonus_cols"] = bonus_col or "+".join(bonus_parts) + "（分项求和）"
+    out.attrs["n_rows_without_exdate"] = n_no_exdate
+    out.attrs["n_rows_kept"] = int(keep.sum())
     return out.sort_index()
 
 
@@ -591,6 +625,7 @@ def _wide(series_map: dict, dates, codes, fill=0.0) -> pd.DataFrame:
 
 def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None,
                 qfq: dict | None = None, industry: dict | None = None,
+                div_fallback: dict | None = None,
                 fundamentals: pd.DataFrame | None = None, mv: dict | None = None,
                 calendar_dates=None, start=None, end=None, name: str = "akshare",
                 industry_is_pit: bool = False, cash_scale: float = 10.0,
@@ -655,6 +690,7 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
     cash = {c: pd.Series(0.0, index=cal) for c in codes}
     bonus = {c: pd.Series(0.0, index=cal) for c in codes}
     n_div, n_div_orphan = 0, 0
+    n_no_exdate = 0     # 分红表里因为没有除权日而被丢的行数（要披露，不许静默）
     for code, raw in (div or {}).items():
         c = str(code)
         if c not in frames:
@@ -662,9 +698,13 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
             continue
         try:
             d = dividend_frame(raw, c, cash_scale=cash_scale, bonus_scale=bonus_scale)
+        except AllDatesUnparseable:
+            skipped.append((c, "分红表没有一行解析得出除权日：按「查过确实是零」处理，不当成有分红"))
+            continue
         except SchemaError as exc:
             skipped.append((c, "分红表不可用：" + str(exc).split("\n")[0][:90]))
             continue
+        n_no_exdate += int(d.attrs.get("n_rows_without_exdate", 0))
         for col, store in (("cash_per_share", cash), ("bonus_per_share", bonus)):
             if col in d.columns:
                 s = d[col].dropna()
@@ -677,19 +717,73 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
     # 缺分红表 != 从不分红。分片存在但为空 = 查过之后确实是零；分片根本没落盘 = 我们没拿到，
     # 两者对 TR 指数的含义相反，必须分开说（000004 2023-06 那条破口就是前一种被当成后一种）。
     have_div = {str(k) for k in (div or {})}
-    no_div_table = [c for c in codes if c not in have_div]
+    # --- 3b. 分红回退源 ---------------------------------------------------------------
+    # 东财 F10 分红接口对已退市代码结构性返回空载荷（2026-12-08 验尸：7 只退市样本 7/7 失败，
+    # 同一批代码新浪分红有记录；东财有表的 14 只一只都在市）。判据 3 要的恰恰是退市股的分红，
+    # 所以缺东财分片时接 dividend_sina。跨源拼一条 TR 序列必须逐条点名，见新增装配事实。
+    src_div = {c: "东财" for c in codes if c in have_div}
+    fb_used, fb_zero, fb_failed = [], [], []
+    n_fb_rows = 0
+    for code, raw in sorted((div_fallback or {}).items(), key=lambda kv: str(kv[0])):
+        c = str(code)
+        if c not in frames or c in have_div:
+            continue          # 东财有表就用东财；日线都没装配成功的票不配谈分红
+        if raw is None or len(getattr(raw, "columns", ())) == 0:
+            fb_zero.append(c)  # 空分片 = 查过确实是零，不算跨源
+            continue
+        try:
+            d = dividend_frame(raw, c, cash_scale=cash_scale, bonus_scale=bonus_scale)
+        except AllDatesUnparseable:
+            fb_zero.append(c)   # 两源都查过、一行除权日都没有 = 确实是零，不是解析失败
+            continue
+        except SchemaError as exc:
+            fb_failed.append(c)
+            skipped.append((c, "新浪回退分红表不可用：" + str(exc).split(chr(10))[0][:90]))
+            continue
+        n_no_exdate += int(d.attrs.get("n_rows_without_exdate", 0))
+        wrote = 0
+        for col, store in (("cash_per_share", cash), ("bonus_per_share", bonus)):
+            if col in d.columns:
+                s2 = d[col].dropna()
+                s2 = s2[~s2.index.duplicated()]
+                base = store[c]
+                for dt, v in s2.items():
+                    if dt in base.index:
+                        base.loc[dt] = float(v)
+                        wrote += 1
+        n_fb_rows += wrote
+        if wrote:
+            fb_used.append(c)
+            src_div[c] = "新浪回退"
+        else:
+            fb_zero.append(c)  # 有分片但没有任何带除权日的记录：同样是查过确实是零
+    fb_done = set(fb_used) | set(fb_zero)
+    no_div_table = [c for c in codes if c not in have_div and c not in fb_done]
     cash_w = _wide(cash, cal, codes)
     bonus_w = _wide(bonus, cal, codes)
     events = {"cash_div": cash_w, "bonus_ratio": bonus_w}
     tr = PRICES.total_return_index(close, events)
     fact("分红表里被丢弃的标的数", int(n_div_orphan), "该表有分红记录但日线缺失/被跳过：不无声丢弃")
+    fact("分红表来源与回退",
+         "东财 %d / 新浪回退 %d / 空表 %d / 回退解析失败 %d"
+         % (len([c for c in codes if src_div.get(c) == "东财"]), len(fb_used),
+            len(fb_zero), len(fb_failed)),
+         ("回退只在东财 dividend 没有分片时顶上。东财 F10 对已退市代码返回空载荷："
+          "2026-12-08 验尸 7 只退市样本 7/7 失败、同码新浪有记录、东财有表的 14 只一只"
+          "都在市）。本次回退写入 %d 条公司行为，bonus 走 送股+转增 之和；跨源拼同一条"
+          " TR 序列 = 已知偏差，见 KNOWN_BUGS。回退解析失败的代码 %s"
+          % (n_fb_rows, ("/".join(fb_failed[:8]) + " 等" if fb_failed else "无")))
+         if (fb_used or fb_failed) else
+         "没用到回退源：东财覆盖到的用东财，没覆盖到的在下一行点名")
     fact("公司行为记录写入数", int(n_div),
-         "现金红利 ÷%.1g、送转比例 ÷%.1g（都是每10股口径，各有除权日实测凭证），须抽查3只核对"
-         % (cash_scale, bonus_scale))
+         "现金红利 ÷%.1g、送转比例 ÷%.1g（都是每10股口径，各有除权日实测凭证），须抽查3只核对；"
+         "本条只数东财主路径，新浪回退写入 %d 条另计；两源合计有 %d 行因为没有除权日被丢弃"
+         "（新浪 进度=不分配 那些行没有除权日，落不到某一天的参考价上）"
+         % (cash_scale, bonus_scale, n_fb_rows, n_no_exdate))
     fact("有日线但没有分红表的标的数", len(no_div_table),
          ("缺分红表不等于从不分红：这些标的的 TR 指数会漏掉现金红利（方向偏保守），"
           "对账时表现为「我方收益比厂商低」。前 8 只 " + "/".join(no_div_table[:8])
-          + "。补拉 scripts/akfetch.py --only dividend --codes <上面这些>，然后重跑 akbuild")
+          + "。补拉 scripts/akfetch.py --only dividend dividend_sina --codes <上面这些>，"          + " 然后重跑 akbuild（新浪有记录的会自动回退，不用等东财）")
          if no_div_table else
          "有日线的标的都有分红表（接口返回空表也算：查过之后确实是零，那才是事实）")
     fact("TR 指数：增长因子被填补的格子", int(tr.attrs.get("n_growth_filled", 0)),
@@ -816,6 +910,10 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
             "n_skipped": len(skipped), "market_cap_source": cap_src,
             "cash_div_scale": float(cash_scale), "bonus_ratio_scale": float(bonus_scale),
             "n_missing_dividend": len(no_div_table), "codes_missing_dividend": no_div_table[:50],
+            "dividend_source": src_div, "n_div_sina_fallback": len(fb_used),
+            "codes_div_sina_fallback": fb_used[:50], "n_div_fallback_rows": int(n_fb_rows),
+            "codes_div_fallback_zero": fb_zero[:50], "codes_div_fallback_failed": fb_failed[:50],
+            "n_div_rows_without_exdate": int(n_no_exdate),
             "qfq_disposition": q_note,
         },
     }

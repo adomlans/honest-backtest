@@ -140,6 +140,8 @@ def main() -> int:
     ap.add_argument("--out", default=os.path.join(PROC, "panel.pkl"))
     ap.add_argument("--volume-source", default="hist_raw", choices=sorted(AK.VOLUME_UNIT),
                     help="声明 hist 分片来自哪个端点：成交量单位东财=手、新浪=股（差 100 倍），这一行会写进 BUILD_REPORT.md")
+    ap.add_argument("--no-div-fallback", dest="div_fallback", action="store_false", default=True,
+                        help="不用新浪分红表兜底东财缺分片：用来单独看跨源回退对 TR 与幸存者差额的影响")
     argv = ap.parse_args()
 
     for a in argv.alias:
@@ -176,6 +178,9 @@ def main() -> int:
 
     hist = {c: hist_all[c] for c in codes if c in hist_all}
     div = load_per("dividend", codes)
+    div_fb = load_per("dividend_sina", codes) if argv.div_fallback else {}
+    if div_fb:
+        log("分红回退源：新浪 dividend_sina 分片 %d 个（只在东财 dividend 缺分片时启用，跨源混用已登记）" % len(div_fb))
     bs = load_per("balance_sheet", codes)
     qfq = load_per("hist_qfq", codes)
     mv_shards = load_per("mv_daily", codes)
@@ -201,6 +206,7 @@ def main() -> int:
 
     panel, facts, skipped = AK.build_panel(
         hist, membership=memb, div=div, qfq=qfq, industry=ind_map, fundamentals=fund,
+        div_fallback=div_fb or None,
         mv=mv or None, calendar_dates=cal, start=argv.start, end=argv.end,
         industry_is_pit=argv.industry_pit, cash_scale=argv.cash_scale,
         bonus_scale=argv.bonus_scale,

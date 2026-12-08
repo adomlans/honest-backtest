@@ -295,3 +295,50 @@ def test_akbuild_drops_b_shares_from_the_universe_and_says_so(built):
     assert not bad, "B 股混进了面板：" + str(bad)
     bad2 = [c for c in panel["membership"]["code"] if str(c).startswith(("900", "200", "420"))]
     assert not bad2, "B 股混进了宇宙表：" + str(bad2)
+
+
+def test_akfetch_failure_kind_survives_the_retry_loop_and_reaches_the_summary():
+    """分类必须在异常里传出来。2026-12-08 实测：逐行输出写着 [软拒答(响应无载荷)]，
+    收尾统计却按外层异常类型再猜一次记成「其它(可能接口改版)」，连熔断行也跟着报错类别，
+    给出的处置建议和真实原因完全相反（该换源 vs 该读 traceback）。"""
+    m = _load_akfetch("kind")
+    assert m.classify(m.FetchExhausted("x", m.SOFT_KIND, 2, 1.0)) == m.SOFT_KIND
+    assert m.classify(m.FetchExhausted("x", m.NET_KIND, 7, 100.0)) == m.NET_KIND
+    # 裸 RuntimeError 不许被当成软拒答：外层猜出来的类别不可信，这才是要修的点
+    assert m.classify(RuntimeError("TypeError: NoneType ... | 试了 7 次")) == m.UNKNOWN_KIND
+    assert issubclass(m.FetchExhausted, RuntimeError), "旧调用点用 pytest.raises(RuntimeError) 兜着，不许改继承"
+
+
+def test_akfetch_soft_refusal_stops_early_instead_of_backing_off_to_death():
+    """软拒答是载荷级的答复：同一秒重试也是空。--retries 6 时一格光退避烧 780 秒（实测），
+    233 只退市样本要烧 6.5 小时；这类失败必须按 --soft-retries 收手，把时间留给能通的端点。"""
+    m = _load_akfetch("soft")
+    calls = []
+
+    def refuse(**kw):
+        calls.append(1)
+        raise TypeError("NoneType object is not subscriptable")
+
+    with pytest.raises(m.FetchExhausted) as ei:
+        m.fetch(refuse, {}, 6, 0.0, timeout=30.0, soft_retries=1)
+    assert len(calls) == 2, "软拒答只许首发 + soft_retries 次，实际调了 %d 次" % len(calls)
+    assert ei.value.kind == m.SOFT_KIND
+    assert ei.value.attempts == 2
+    assert "--soft-retries" in str(ei.value), str(ei.value)
+    assert m.classify(ei.value) == m.SOFT_KIND, "收尾统计必须还看见软拒答"
+
+
+def test_akfetch_network_refusal_still_spends_the_whole_retry_budget():
+    """收紧只能收软拒答：网络拒绝是真的等一会儿就好，把它的重试也砍掉等于自己丢数据。"""
+    m = _load_akfetch("netretry")
+    calls = []
+
+    def refuse(**kw):
+        calls.append(1)
+        raise ConnectionError("(Connection aborted.) RemoteDisconnected('Remote end closed')")
+
+    with pytest.raises(m.FetchExhausted) as ei:
+        m.fetch(refuse, {}, 3, 0.0, timeout=30.0, soft_retries=1)
+    assert len(calls) == 4, "网络拒绝要跑满 retries+1，实际调了 %d 次" % len(calls)
+    assert ei.value.kind == m.NET_KIND
+    assert ei.value.attempts == 4

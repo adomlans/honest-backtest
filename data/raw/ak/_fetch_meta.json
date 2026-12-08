@@ -2,22 +2,24 @@
   "start": "20150101",
   "end": "20251231",
   "keys": [
-    "hist_sina"
+    "dividend"
   ],
-  "n_codes": 6,
-  "written": 2,
+  "n_codes": 4,
+  "written": 0,
   "already_there": 0,
-  "failures": 4,
+  "failures": 8,
   "empty_shards": 0,
   "failures_by_key": {
-    "hist_sina": 4
+    "dividend": 4
   },
   "failures_by_kind": {
     "其它(可能接口改版)": 4
   },
-  "circuit_broken": [],
+  "circuit_broken": [
+    "dividend"
+  ],
   "akshare": "1.18.97",
-  "elapsed_sec": 86.7,
-  "at_local": "2026-12-07 19:17:51",
+  "elapsed_sec": 436.1,
+  "at_local": "2026-12-08 07:37:43",
   "note": "原样落盘，未改列名/未去重/未排序；加工只发生在 akbuild.py"
 }

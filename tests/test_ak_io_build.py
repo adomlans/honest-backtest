@@ -76,6 +76,15 @@ def fake_div() -> dict:
     return {c: raw}
 
 
+def fake_div_sina(cash_per_10=5.0, ex_i=200, song=0.0, zhuan=0.0):
+    """新浪 dividend_sina 的原样形状：没有东财那种「送转总比例」合并列，只有 送股 / 转增 两列。
+
+    列名与口径来自盘上真实分片 data/raw/ak/dividend_sina/*.parquet（派息/送股/转增 都是每 10 股）。
+    """
+    return pd.DataFrame({"除权除息日": [IDX[ex_i].strftime("%Y-%m-%d")],
+                         "派息": [cash_per_10], "送股": [song], "转增": [zhuan]})
+
+
 def fake_membership(with_delist=True):
     raw = pd.DataFrame({
         "股票代码": CODES,
@@ -372,3 +381,148 @@ def test_missing_dividend_table_is_named_not_read_as_no_dividend():
     p3, f3, _ = build(div={c: fake_div()[victim] for c in CODES})
     assert int(f3.set_index("装配事实").loc["有日线但没有分红表的标的数", "值"]) == 0
     assert float(p3["cash_div"][victim].loc[IDX[200]]) == pytest.approx(0.5), "补上表就要写进 TR"
+
+
+def test_bonus_ratio_prefers_the_combined_column_and_otherwise_adds_both_parts():
+    """bonus 取法：有合并列用合并列，没有就把 送股 + 转增 加起来 —— 只取送股会丢整次拆股。
+
+    2026-12-08 验尸（盘上 23 张 dividend_sina 分片共 584 行）：送股>0 且 转增=0 有 88 行，
+    转增>0 且 送股=0 有 34 行，两者都>0 有 21 行。旧实现按候选表顺序命中「只取送股」，
+    那 34 行送转在 TR 里彻底消失 —— 最狠一条 000018 2016-06-07 送股0/转增28（1 股变 3.8 股）。
+    """
+    both = pd.DataFrame({"除权除息日": ["2019-07-05"], "派息": [0.0], "送股": [2.0], "转增": [3.0]})
+    d = AK.dividend_frame(both, "000016")
+    assert float(d["bonus_per_share"].iloc[0]) == pytest.approx(0.5), "送股2 + 转增3 = 每10股5 → 每股 0.5"
+    assert "分项求和" in d.attrs["bonus_cols"], d.attrs
+
+    only_zhuan = pd.DataFrame({"除权除息日": ["2016-06-07"], "派息": [0.0],
+                               "送股": [0.0], "转增": [28.0]})
+    br = float(AK.dividend_frame(only_zhuan, "000018")["bonus_per_share"].iloc[0])
+    assert br == pytest.approx(2.8), "转增单独一列也必须进 bonus"
+    ref = float(PRICES.ex_reference_close(
+        pd.DataFrame({"000018": [46.98]}),
+        bonus_ratio=pd.DataFrame({"000018": [br]})).iloc[0, 0])
+    assert abs(ref - 46.98 / 3.8) < 1e-6, "每10股转增28 = 1 股拆成 3.8 股"
+    assert abs(11.86 / ref - 1.0) < 0.05, "÷10 且含转增后，除权日涨幅才回到 -4%（真实收盘 11.86）"
+    assert 11.86 / 46.98 - 1.0 < -0.7, "钉住反例：漏掉转增 = 把 1 拆 3.8 记成暴跌 -74.7%"
+
+    combined = pd.DataFrame({"除权除息日": ["2015-09-24"], "现金分红-现金分红比例": [0.0],
+                             "送转股份-送转总比例": [20.0], "送股": [12.0], "转增": [3.0]})
+    d3 = AK.dividend_frame(combined, "000008")
+    assert float(d3["bonus_per_share"].iloc[0]) == pytest.approx(2.0), "合并列在时必须用合并列"
+    assert d3.attrs["bonus_cols"] == "送转股份-送转总比例"
+
+
+def test_sina_dividend_fills_the_cashflow_eastmoney_refuses_to_return():
+    """判据 3 要的退市股分红，东财 F10 结构性不给 —— 缺分片时由 dividend_sina 顶上，并且要留名。
+
+    验尸：7 只已退市样本 dividend 7/7 返回空载荷（TypeError NoneType），同一批代码新浪有记录；
+    东财有表的 14 只一只都在市。所以「换时段再试」救不回来，只能换源，且必须逐条点名。
+    """
+    victim = CODES[DAY["div"]]
+    panel, facts, _ = build(div={}, div_fallback={victim: fake_div_sina()})
+    f = facts.set_index("装配事实")
+    assert "新浪回退 1" in str(f.loc["分红表来源与回退", "值"]), f.loc["分红表来源与回退", "值"]
+    assert int(f.loc["有日线但没有分红表的标的数", "值"]) == N_CODES - 1, "回退补上表就不许再点名"
+    assert float(panel["cash_div"][victim].loc[IDX[200]]) == pytest.approx(0.5), "每10股派5 → 每股 0.5"
+    prev = float(panel["close"][victim].loc[IDX[199]])
+    today = float(panel["close"][victim].loc[IDX[200]])
+    tr_ret = float(PRICES.tr_returns(panel["tr"])[victim].loc[IDX[200]])
+    assert abs(tr_ret - (today / (prev - 0.5) - 1.0)) < 1e-9, "回退必须真的走进 TR，不只是写进一列"
+    assert tr_ret > today / prev - 1.0, "回退的红利必须抬高 TR 收益"
+    assert panel["_meta"]["dividend_source"][victim] == "新浪回退"
+    assert panel["_meta"]["codes_div_sina_fallback"] == [victim]
+    assert panel["_meta"]["n_div_fallback_rows"] == 2, "现金与送转各写一条：0 也是查过之后的事实"
+
+
+def test_eastmoney_dividend_beats_the_sina_fallback_when_both_exist():
+    """两源都有表时用东财：新浪只在缺分片时顶上。混源方向必须唯一，否则 TR 不可复现。"""
+    victim = CODES[DAY["div"]]
+    panel, facts, _ = build(div={victim: fake_div()[victim]},
+                              div_fallback={victim: fake_div_sina(cash_per_10=8.0)})
+    assert float(panel["cash_div"][victim].loc[IDX[200]]) == pytest.approx(0.5), "要东财的 5/10，不是新浪的 8/10"
+    assert panel["_meta"]["dividend_source"][victim] == "东财"
+    assert "新浪回退 0" in str(facts.set_index("装配事实").loc["分红表来源与回退", "值"])
+
+
+def test_empty_fallback_shard_is_a_checked_zero_not_a_fallback():
+    """接口通了但返回零行 = 查过确实是零；分片根本没落盘 = 我们没拿到。两件事不能混。"""
+    victim = CODES[DAY["div"]]
+    panel, facts, _ = build(div={}, div_fallback={victim: pd.DataFrame()})
+    f = facts.set_index("装配事实")
+    assert "空表 1" in str(f.loc["分红表来源与回退", "值"]), f.loc["分红表来源与回退", "值"]
+    assert int(f.loc["有日线但没有分红表的标的数", "值"]) == N_CODES - 1
+    assert panel["_meta"]["codes_div_fallback_zero"] == [victim]
+    assert panel["_meta"]["codes_div_sina_fallback"] == []
+    assert float(panel["cash_div"][victim].sum()) == 0.0
+
+
+"""以下 4 条钉住 2026-12-08 的改动：分红表缺除权日的行改成「丢弃 + 计数 + 披露」，
+整表都没有除权日才升级成 AllDatesUnparseable，并在回退路径上算「查过确实是零」。
+"""
+import os
+
+
+def sina_with_blank_exdates(good_cash=5.0, n_blank=2, good_i=200, include_good=True):
+    """新浪 dividend_sina 的真实形状：进度=不分配 那些行没有除权日（None）。
+
+    形状来自盘上分片 data/raw/ak/dividend_sina/000004.parquet（29 行 / 只有 7 行有除权日）。
+    """
+    rows = [] if not include_good else [
+        {"除权除息日": IDX[good_i].strftime("%Y-%m-%d"), "派息": good_cash,
+         "送股": 2.0, "转增": 3.0, "进度": "实施"}]
+    for k in range(n_blank):
+        rows.append({"除权除息日": None, "派息": 0.0, "送股": 0.0, "转增": 0.0,
+                     "进度": "不分配"})
+    return pd.DataFrame(rows)
+
+
+def test_rows_without_exdate_are_dropped_and_counted_not_fatal():
+    """有行没有除权日 = 丢行并计数；旧实现整张表报 SchemaError，把新浪回退这条路堵死。"""
+    d = AK.dividend_frame(sina_with_blank_exdates(), "000004")
+    assert len(d) == 1, "只有带除权日的那一行能落到参考价上"
+    assert d.attrs["n_rows_without_exdate"] == 2, d.attrs
+    assert d.attrs["n_rows_kept"] == 1, d.attrs
+    assert float(d["cash_per_share"].iloc[0]) == pytest.approx(0.5)
+    assert float(d["bonus_per_share"].iloc[0]) == pytest.approx(0.5), "送股2+转增3， ÷10"
+    # 真分片凭证：接口改版/口径变了这里就会红（分片没落盘时跳过，不算通过）
+    shard = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "data", "raw", "ak", "dividend_sina", "000004.parquet")
+    if not os.path.exists(shard):
+        return
+    real = AK.dividend_frame(AK.read_any(shard), "000004")
+    assert real.attrs["n_rows_kept"] == 7, real.attrs
+    assert real.attrs["n_rows_without_exdate"] == 22, real.attrs
+
+
+def test_table_without_any_exdate_is_a_checked_zero_not_a_column_rename():
+    """整列都解析不出除权日 = 多半从没实施分红，必须是可识别的独立异常，而不是 SchemaError 大锅饭。"""
+    blank = pd.DataFrame([{"除权除息日": None, "派息": 0.0, "送股": 0.0, "转增": 0.0, "进度": "不分配"}
+                          for _ in range(3)])
+    with pytest.raises(AK.AllDatesUnparseable) as ei:
+        AK.dividend_frame(blank, "000004")
+    assert "除权除息日" in str(ei.value), str(ei.value)
+    assert issubclass(AK.AllDatesUnparseable, AK.SchemaError), "回退路径按 except 顺序分类，别改继承关系"
+
+
+def test_fallback_table_without_exdates_is_counted_as_empty_not_as_failed():
+    """回退源「查过确实是零」和「解析失败」是两件事：前者进 空表，后者才进 回退解析失败。"""
+    victim = CODES[DAY["div"]]
+    panel, facts, _ = build(div={}, div_fallback={victim: sina_with_blank_exdates(n_blank=29, include_good=False)})
+    f = facts.set_index("装配事实")
+    assert "空表 1" in str(f.loc["分红表来源与回退", "值"]), f.loc["分红表来源与回退", "值"]
+    assert "回退解析失败 0" in str(f.loc["分红表来源与回退", "值"]), f.loc["分红表来源与回退", "值"]
+    assert panel["_meta"]["codes_div_fallback_zero"] == [victim]
+    assert panel["_meta"]["codes_div_fallback_failed"] == []
+    assert float(panel["cash_div"][victim].sum()) == 0.0
+    assert int(f.loc["有日线但没有分红表的标的数", "值"]) == N_CODES - 1
+
+
+def test_build_report_separates_fallback_rows_from_dropped_rows():
+    """「公司行为记录写入数」只数东财主路径 —— 回退写入多少、丢了多少行必须各自写清楚。"""
+    victim = CODES[DAY["div"]]
+    panel, facts, _ = build(div={}, div_fallback={victim: sina_with_blank_exdates(n_blank=3)})
+    说明 = str(facts.set_index("装配事实").loc["公司行为记录写入数", "说明"])
+    assert "回退写入 2 条另计" in 说明, 说明
+    assert "有 3 行因为没有除权日被丢弃" in 说明, 说明
+    assert panel["_meta"]["n_div_rows_without_exdate"] == 3, panel["_meta"]

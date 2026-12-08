@@ -52,6 +52,27 @@ def shard_path(key: str, code=None) -> str:
     return os.path.join(d, str(code).zfill(6) + ext)
 
 
+class FetchExhausted(RuntimeError):
+    """fetch() 用尽重试后抛的异常：把内层的失败分类一起带上。
+
+    2026-12-08 实测：dividend 的 TypeError: NoneType not subscriptable 在逐行输出里写着
+    [软拒答(响应无载荷)]，收尾统计却按外层异常类型再猜一次，记成「其它(可能接口改版)」，
+    于是给出的处置建议（怀疑接口改版、停下来读 traceback）和真实原因（该换时段/该走回退源）
+    完全相反。分类必须在异常里传出来，不许在收尾时靠猜。
+    """
+
+    def __init__(self, message, kind, attempts=0, seconds=0.0):
+        super().__init__(message)
+        self.kind = kind
+        self.attempts = attempts
+        self.seconds = seconds
+
+
+SOFT_KIND = "软拒答(响应无载荷)"
+UNKNOWN_KIND = "其它(可能接口改版)"
+NET_KIND = "网络拒绝"
+
+
 def classify(exc):
     """把异常分成三类，因为「怎么办」不一样：网络拒绝=换时段/降并发；软拒答=同一条请求被空返回，
     重试到死也是空；其它=可能是接口改版，必须停下来看，不许当成瞬时错误一路重试。
@@ -60,47 +81,62 @@ def classify(exc):
     balance_sheet 报 `KeyError: data` —— HTTP 200 但响应里没有 data 节点。这两个不是列名改版
     （同一函数前一天刚成功落盘 14 片），是软拒答；混在一起统计就会把「该等」判成「该改代码」。
     """
+    if isinstance(exc, FetchExhausted):
+        return exc.kind            # fetch() 已经分类过：外层不许再猜一次
     t = type(exc).__name__
     m = str(exc)
     if t in ("ConnectionError", "ConnectionResetError", "RemoteDisconnected", "timeout",
              "TimeoutError", "ReadTimeout", "ConnectTimeout", "ChunkedEncodingError") or \
        "Connection aborted" in m or "ConnectionResetError" in m or "被 --timeout 门掐掉" in m:
-        return "网络拒绝"
+        return NET_KIND
     # JSONDecodeError 的两个消息都是「响应是空的/不是 JSON」：新浪对已摘牌代码就这么回（19:16 实测）。
     if t in ("KeyError", "TypeError", "IndexError", "AttributeError", "ValueError", "JSONDecodeError") and (
             "data" in m or "NoneType" in m or "not subscriptable" in m or "Expecting value" in m
             or "No value to decode" in m or "No JSON object" in m
             or "No objects to concatenate" in m or "0 for row" in m):
-        return "软拒答(响应无载荷)"
-    return "其它(可能接口改版)"
+        return SOFT_KIND
+    return UNKNOWN_KIND
 
 
-def fetch(fn, kw, retries, base_sleep, timeout=30.0, budget=0.0):
-    """一次调用最多卡 timeout 秒。
+def fetch(fn, kw, retries, base_sleep, timeout=30.0, budget=0.0, soft_retries=1):
+    """一次调用最多卡 timeout 秒；软拒答最多再试 soft_retries 次就收手。
 
     不能没有 timeout：akshare 底层 requests 不带 timeout，2026-12-07 实测一次 hist_raw
     调用挂死 56 分钟（进程累计 CPU 2.5s、屏幕一句话不说）。挂死不抛异常，
     --retries 根本接不上；只有 socket 超时把它变成可重试失败，重试才有意义。
+
+    软拒答（HTTP 200 但响应里没有载荷）不在这条退避链里等死：它是载荷级的答复，
+    同一秒重试也是空。2026-12-08 实测 --retries 6 时一格光退避烧 780 秒（dividend 对已退市
+    代码永远空载荷），233 只退市样本要纯烧 6.5 小时；换时段再跑本来就补得回来，
+    akbuild 侧还有新浪分红兜底。网络拒绝不受本项影响，仍按 --retries 退避。
     """
     last = None
-    last_exc = None
+    kind = UNKNOWN_KIND
     t0 = time.time()
+    attempts = 0
     for i in range(retries + 1):
         if budget and i and (time.time() - t0) > budget:
             # 一格的墙钟预算：实测 --retries 6 + 6s 退避时一格最坏 780 秒，
             # 30 只 x 4 类就是几个小时，而这一格大概率永远拉不到。超预算就放弃并如实记账。
-            raise RuntimeError("%s [%s] | 试了 %d 次、共 %.0fs：已达 --cell-budget %.0fs，放弃这一格"
-                               % (last, classify(last_exc), i, time.time() - t0, budget))
+            raise FetchExhausted("%s [%s] | 试了 %d 次、共 %.0fs：已达 --cell-budget %.0fs，放弃这一格"
+                               % (last, kind, i, time.time() - t0, budget),
+                               kind, i, time.time() - t0)
         try:
             return fn(**kw)
         except Exception as exc:                        # 接口失败是常态：退避重试，最后如实记录
-            last_exc = exc
+            kind = classify(exc)
+            attempts = i + 1
             last = type(exc).__name__ + ": " + str(exc)[:180]
             if isinstance(exc, (socket.timeout, TimeoutError)):
                 last += "（>%.0fs 无响应，被 --timeout 门掐掉：可重试，不是永久挂死）" % timeout
+            if kind == SOFT_KIND and attempts > max(soft_retries, 0):
+                raise FetchExhausted("%s [%s] | 试了 %d 次、共 %.0fs：软拒答按 --soft-retries %d 收手"
+                                   % (last, kind, attempts, time.time() - t0, soft_retries),
+                                   kind, attempts, time.time() - t0) from exc
             time.sleep(base_sleep * (2 ** i) + random.uniform(0, base_sleep))
-    raise RuntimeError("%s [%s] | 试了 %d 次、共 %.0fs"
-                     % (last or "unknown", classify(last_exc), retries + 1, time.time() - t0))
+    raise FetchExhausted("%s [%s] | 试了 %d 次、共 %.0fs"
+                     % (last or "unknown", kind, attempts, time.time() - t0),
+                     kind, attempts, time.time() - t0)
 
 
 def universe_warning(argv, keys):
@@ -220,6 +256,10 @@ def main() -> int:
     ap.add_argument("--sleep", type=float, default=2.0,
                     help="每次调用后的最小间隔（秒）。2026-12-06 实测：0.6s 与 4s 节奏下东财 hist 全被拒，12s 节奏下同批端点 4/4 通过 —— 先小样本慢节奏跑通再说全量")
     ap.add_argument("--retries", type=int, default=2)
+    ap.add_argument("--soft-retries", dest="soft_retries", type=int, default=1,
+                    help="软拒答最多再试几次（0 = 一次就收手）。2026-12-08 实测：dividend 对已退市代码"
+                         "永远空载荷，--retries 6 时一格光退避就 780 秒，233 只退市样本要烧 6.5 小时。"
+                         "网络拒绝不受本项影响，仍按 --retries 退避")
     ap.add_argument("--timeout", type=float, default=30.0,
                     help="socket 全局超时门（秒）：akshare 自己不带 timeout，2026-12-07 实测一次调用能挂死 56 分钟")
     ap.add_argument("--cell-budget", dest="cell_budget", type=float, default=120.0,
@@ -331,7 +371,8 @@ def main() -> int:
                 kw[k] = argv.end
             elif v == "<行业名>":
                 kw[k] = extra or "小金属"
-        return fetch(fn, kw, argv.retries, argv.sleep, argv.timeout, argv.cell_budget)
+        return fetch(fn, kw, argv.retries, argv.sleep, argv.timeout, argv.cell_budget,
+                   argv.soft_retries)
 
     # 1) 全局表（once / industry）
     glob_keys = [e for e in keys if e["scope"] in ("once",)]
@@ -427,7 +468,7 @@ def main() -> int:
             "failures": len(failures), "empty_shards": len(empties),
             "failures_by_key": dict(sorted(fail_by_key.items())),
             "failures_by_kind": dict(sorted(fail_by_kind.items())),
-            "circuit_broken": sorted(dead),
+            "circuit_broken": sorted(dead), "soft_retries": argv.soft_retries,
             "akshare": getattr(ak, "__version__", "?"),
             "elapsed_sec": round(time.time() - t_start, 1),
             "at_local": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -448,8 +489,15 @@ def main() -> int:
         log("失败按类型分：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(fail_by_kind.items())))
         log("  网络拒绝=换时段/降并发再来；软拒答=HTTP 200 但响应里没 data 节点，同一秒重试也是空，"
             "别把它当列名改版去改代码；其它=可能接口改版，停下来读 traceback，别一路重试到底")
+        log("  本次软拒答按 --soft-retries=%d 收手（不再退避到死）；要回到旧行为就写 --soft-retries %d"
+            % (argv.soft_retries, argv.retries))
     if fail_by_key:
         log("失败按端点分：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(fail_by_key.items())))
+        if "dividend" in fail_by_key:
+            log("  dividend 缺的格子不必死等东财：东财 F10 对已退市代码结构性返回空载荷（2026-12-08 验尸："
+                "7/7 退市样本失败、同码新浪有记录、东财有表的 14 只一只都在市）")
+            log("  装配层会用 dividend_sina 兜底并在装配事实里点名；但两条都拉才对称：")
+            log("    python scripts/akfetch.py --only dividend dividend_sina --limit 5 --retries 2 --sleep 12")
     if blocked:
         log("熔断后跳过的格子：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(blocked.items())))
     if dead:

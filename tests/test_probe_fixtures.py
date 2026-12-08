@@ -340,13 +340,25 @@ def test_dividend_cash_is_per_10_shares_on_both_independent_paths():
         assert abs(got.max() - raw.max() / 10.0) < 1e-9, (key, "÷10 没生效")
 
 
-def test_sina_bonus_ratio_only_captures_bonus_shares():
-    """新浪把送转拆成 送股/转增 两列，候选表只能取到 送股 —— 已知低估，只许用来对账。"""
+def test_sina_bonus_ratio_adds_both_parts_the_old_conclusion_is_void():
+    """旧结论「候选表只能取到 送股，已知低估」已于 2026-12-08 作废：那只取送股会丢整次拆股。
+
+    验尸凭证 = 盘上 23 张 dividend_sina 分片共 584 行：送股>0 且 转增=0 有 88 行，
+    转增>0 且 送股=0 有 34 行，两者都>0 有 21 行；最狠一条 000018 2016-06-07 送股0/转增28。
+    现在 dividend_frame 取 送股+转增 之和，并在 attrs 里点名实际用了哪几列（跨源必须可追溯）。
+    """
     df = load("dividend_sina")
-    col = AK.resolve(df, "bonus_per_share", "dividend_sina")
-    assert col == "送股"
-    assert "转增" in df.columns and AK.caveat_for(col), "两列并存时只取送股，必须有口径警告"
-    # 东财给的是合成好的送转总比例：TR 指数走这条
+    assert {"送股", "转增"} <= set(df.columns), sorted(df.columns)
+    assert AK.caveat_for("送股"), "两列并存时必须留口径警告"
+    out = AK.dividend_frame(df, "dividend_sina")
+    assert "分项求和" in out.attrs["bonus_cols"], out.attrs
+    got = out["bonus_per_share"].dropna()
+    assert len(got) > 0
+    expect = (pd.to_numeric(df["送股"], errors="coerce").fillna(0.0)
+              + pd.to_numeric(df["转增"], errors="coerce").fillna(0.0)) / 10.0
+    assert abs(got.max() - expect.max()) < 1e-9, "bonus 必须等于 送股+转增 之和 ÷10"
+    assert (got >= 0).all() and got.max() < 10, ("送转量级不像每10股口径：", got.max())
+    # 东财给的是合成好的送转总比例：两源都在时用东财（build_panel 里写死，测试盯着方向）
     assert AK.resolve(load("dividend"), "bonus_per_share", "dividend") == "送转股份-送转总比例"
 
 
