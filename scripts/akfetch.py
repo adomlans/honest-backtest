@@ -233,7 +233,9 @@ def heartbeat_line(done, total, elapsed, n_fail, n_empty, eta_after=5):
                 "（前 %d 只不报 ETA：第 1 只含重试退避，外推会算出几万分钟的假数字）"
                 % (stamp, done, total, n_fail, n_empty, eta_after))
     return ("  [%s] %d/%d 只；%.1f 只/分钟；剩余约 %.0f 分钟；失败 %d；空分片 %d"
-            % (stamp, done, total, rate * 60, (total - done) / max(rate, 1e-9),
+            # rate 是「每秒几只」：乘 60 才是每分钟，剩余还要再除 60 才是分钟。
+            # 2026-12-09 实测：6/40、5.8 只/分钟时打印「剩余约 351 分钟」，真值 6 分钟 —— 旧写法把秒当分钟。
+            % (stamp, done, total, rate * 60, (total - done) / max(rate, 1e-9) / 60.0,
                n_fail, n_empty))
 
 

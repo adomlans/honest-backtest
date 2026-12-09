@@ -237,9 +237,13 @@ def test_akfetch_heartbeat_does_not_extrapolate_eta_from_one_code():
     cold = m.heartbeat_line(1, 30, 380.0, 1, 0)
     assert "剩余约" not in cold, cold
     assert "不报 ETA" in cold, cold
-    warm = m.heartbeat_line(10, 30, 600.0, 1, 0)
-    assert "剩余约 1200" in warm, warm
+    warm = m.heartbeat_line(10, 30, 600.0, 1, 0)      # 10 只用掉 600 秒 = 1.0 只/分钟，剩 20 只
+    assert "剩余约 20 分钟" in warm, warm
     assert "1.0 只/分钟" in warm, warm
+    # 旧断言写的是「剩余约 1200」= 把秒当分钟打印，差 60 倍（2026-12-09 实测：6/40、5.8 只/分钟
+    # 时打印剩余 351 分钟，真值 6 分钟）。这条测试原来把 bug 钉成了期望值 —— 断言本身也要能被证伪。
+    assert "351" not in m.heartbeat_line(6, 40, 62.0, 1, 0), m.heartbeat_line(6, 40, 62.0, 1, 0)
+    assert "剩余约 6 分钟" in m.heartbeat_line(6, 40, 62.0, 1, 0), m.heartbeat_line(6, 40, 62.0, 1, 0)
 
 
 def test_akfetch_classifies_soft_refusal_separately_from_network_refusal():
