@@ -1,22 +1,22 @@
 {
-  "_built_at_utc": "2026-12-08T07:45:46+00:00",
+  "_built_at_utc": "2026-12-09T11:20:41+00:00",
   "_root": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data\\raw\\ak",
   "_self_excluded": "_registry.json",
   "files": {
     "_empties.json": {
       "bytes": 2,
-      "mtime_utc": "2026-12-08T07:45:46+00:00",
+      "mtime_utc": "2026-12-09T11:20:41+00:00",
       "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "_failures.json": {
-      "bytes": 1721,
-      "mtime_utc": "2026-12-08T07:45:46+00:00",
-      "sha256": "e27c5c329b75d7f0bf3826d614940161d83c2bc17bdc262df05c45ef38869168"
+      "bytes": 3745,
+      "mtime_utc": "2026-12-09T11:20:41+00:00",
+      "sha256": "72273fe01543c22ce4884c61059e8914c72512535ce8b9264f701b2995b1d862"
     },
     "_fetch_meta.json": {
-      "bytes": 471,
-      "mtime_utc": "2026-12-08T07:45:46+00:00",
-      "sha256": "78817d5495d4a7b11a1e3a2d4f4ac969d2721189b93b6b219cce079d38c1f1d6"
+      "bytes": 626,
+      "mtime_utc": "2026-12-09T11:20:41+00:00",
+      "sha256": "3cb9e5a6d5a51a17056eb788fd433e66be79a5c9694e0a2bc88b7d52e702342a"
     },
     "_preflight.json": {
       "bytes": 6276,
@@ -30,7 +30,7 @@
     },
     "_universe_sample.json": {
       "bytes": 686,
-      "mtime_utc": "2026-12-08T07:43:29+00:00",
+      "mtime_utc": "2026-12-09T11:12:59+00:00",
       "sha256": "cfe9ba0539f6a46b26577aa88cb1fcd8000f3eaf63f6b1d50f915dfdd4066577"
     },
     "balance_sheet/000001.parquet": {
@@ -422,6 +422,16 @@
       "bytes": 136495,
       "mtime_utc": "2026-12-06T12:47:26+00:00",
       "sha256": "5d44b7785294e3e95711350cb82f91e47643d438d8d76423e0660fb882fcb1e9"
+    },
+    "hist_raw/000001.parquet": {
+      "bytes": 110922,
+      "mtime_utc": "2026-12-09T11:13:00+00:00",
+      "sha256": "d585370d632bf90e3be9c76db584b2ee9b9a661b186659e7c6919037d6e6c053"
+    },
+    "hist_raw/000002.parquet": {
+      "bytes": 120094,
+      "mtime_utc": "2026-12-09T11:13:04+00:00",
+      "sha256": "7c29f950314bcb6031d48a1898dd15435c73208b22b10300185fdef0b77b3886"
     },
     "hist_raw/000003.parquet": {
       "bytes": 600,

@@ -305,14 +305,30 @@ def stage_real(run: bool = True) -> dict:
 
     w = MODE_REAL.writer()
     bt = None
+    degenerate = ""
     try:
         bt = PL.run_backtest(panel)
-        note("real_backtest", PASS, "诚实流水线在真实面板上跑通：调仓 %d 次 / 平均单边换手 %.2f%%/期"
-             % (len(bt["w_trade"]), float(bt["turnover"].mean()) * 100.0))
+        n_names = int(panel["close"].shape[1])
+        held = float((bt["w_trade"].abs() > 0).sum(axis=1).mean())
+        cov = float(bt["chars"]["mom"].notna().mean().mean()) * 100.0
+        ran = ("诚实流水线在真实面板上跑通：调仓 %d 次 / 平均单边换手 %.2f%%/期"
+               % (len(bt["w_trade"]), float(bt["turnover"].mean()) * 100.0))
+        if held < 1.0 or cov <= 0.0:
+            # 跑通 != 达成。横截面不足时因子门会把整列因子置 NaN（winsor/zscore min_n=20、
+            # neutralize min_n=30、quantile min_names=30）=> 组合是空的。0% 收益、0% 换手
+            # 不是「策略在真实数据上不赚钱」，是「没有任何持仓可算」：判据必须判红。
+            degenerate = ("横截面不够：面板 %d 只，低于因子门 min_n=20/30 => mom 覆盖率 %.1f%%"
+                          " => 平均在册 %.2f 只（空组合）" % (n_names, cov, held))
+            note("real_backtest", FAIL,
+                 ran + "，但" + degenerate + "：空组合上的 0% 换手、0% 收益不算判据 4/6 的证据"
+                 "（KNOWN_BUGS S 节）")
+        else:
+            note("real_backtest", PASS, ran + " / 平均在册 %.1f 只 / mom 覆盖率 %.1f%%" % (held, cov))
     except Exception as exc:
         note("real_backtest", FAIL,
              "诚实流水线在真实面板上跑不通：%s: %s（BUILD_REPORT.md 的「诚实流水线可跑通」一行有同一条记录）"
              % (type(exc).__name__, str(exc)[:180]))
+    out["degenerate"] = degenerate
 
     def attempt(fn):
         try:
@@ -323,8 +339,8 @@ def stage_real(run: bool = True) -> dict:
 
     if bt is not None:
         out["3"] = attempt(lambda: st_survivor(w, panel, MODE_REAL))
-        out["4"] = attempt(lambda: st_costs(w, bt, MODE_REAL))
-        attempt(lambda: st_lag(w, panel, bt, MODE_REAL))
+        out["4"] = attempt(lambda: st_costs(w, bt, MODE_REAL, caveat=degenerate))
+        attempt(lambda: st_lag(w, panel, bt, MODE_REAL, caveat=degenerate))
         ok_perf = attempt(lambda: st_perf(w, panel, bt, MODE_REAL))
         ok_fig = attempt(lambda: st_figs(w, panel, bt, MODE_REAL))
         rd = os.path.join(REPORTS, "real")
@@ -506,7 +522,7 @@ def me_of(panel: dict) -> pd.DatetimeIndex:
     return panel["calendar"].month_ends()
 
 
-def st_costs(w: RP.ReportWriter, bt: dict, m: Mode = MODE_SYNTH) -> bool:
+def st_costs(w: RP.ReportWriter, bt: dict, m: Mode = MODE_SYNTH, caveat: str = "") -> bool:
     gross, to = bt["ret"], bt["turnover"]
     tab = CO.cost_sensitivity(gross, to, periods_per_year=252)
     blocks = [
@@ -526,18 +542,23 @@ def st_costs(w: RP.ReportWriter, bt: dict, m: Mode = MODE_SYNTH) -> bool:
             + "而不是去换一个成本假设。\n"
         )),
     ]
+    if caveat:
+        # 判据页第一段先自报家门：这一页的数字能不能当判据证据用。
+        blocks.insert(0, ("本页为什么不算达成（先读这条）", caveat))
     w.write_doc(m.path("04_costs.md"),
                 m.either("判据4 · 成本敏感性与换手", "判据4 · 成本敏感性与换手（真实面板）"),
                 blocks, stamp=m.stamp)
-    ok = bool(tab is not None and len(tab) >= 3)
+    ok = bool(tab is not None and len(tab) >= 3 and not caveat)
     print(RP.md_table(tab))
     m.note("criterion4_costs", PASS if ok else FAIL,
-         "%d 个成本×换手组合 / 毛收益年化 %.2f%% / 平均单边换手 %.2f%%/调仓"
-         % (len(tab), MT.annualized_return(gross, 252) * 100.0, float(to.mean()) * 100.0))
+         "%d 个成本×换手组合 / 毛收益年化 %.2f%% / 平均单边换手 %.2f%%/调仓%s"
+         % (len(tab), MT.annualized_return(gross, 252) * 100.0, float(to.mean()) * 100.0,
+            "" if not caveat else " —— 不算达成：" + caveat))
     return ok
 
 
-def st_lag(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> bool:
+def st_lag(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH,
+           caveat: str = "") -> bool:
     """执行时点敏感性：同一批信号、同一份数据，只改成交时点，数字漂多少。
 
     口径说明：portfolio_returns 的定义是「上一交易日收盘的持仓 x 当日收益」，
@@ -597,13 +618,18 @@ def st_lag(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> b
             )
         )),
     ]
+    if caveat:
+        # 三行全是 0 的表不是在测时点敏感性，是在测零乘以任何数：先把它说破。
+        blocks.insert(0, ("本页为什么不算达成（先读这条）", caveat))
     w.write_doc(m.path("05_execution_lag.md"),
                 m.either("稳健性 · 执行时点与可成交性", "稳健性 · 执行时点与可成交性（真实面板）"),
                 blocks, stamp=m.stamp)
     ok = bool("拒绝" in guard)
     print(RP.md_table(tab[["口径", "年化(几何)", "Sharpe", "相对默认口径的年化差"]]))
-    m.note("robustness_lag", PASS if ok else FAIL,
-         "%s / T0-T1 年化差 %+.2fpp (t=%.2f)" % (guard[:28], d_ann * 100.0, MT.t_stat(diff, 252)))
+    m.note("robustness_lag", PASS if ok and not caveat else FAIL,
+         "%s / T0-T1 年化差 %+.2fpp (t=%.2f)%s"
+         % (guard[:28], d_ann * 100.0, MT.t_stat(diff, 252),
+            "" if not caveat else " —— 闸门照常，但差额不算达成：" + caveat))
     return ok
 
 
@@ -797,6 +823,7 @@ def st_status(ok2: bool, ok3: bool, ok4: bool, ok5: bool, ok6: bool, ok7: bool,
                  "5": PASS if real.get("5") else FAIL,
                  "6": PASS if real.get("6") else FAIL,
                  "7": PASS if real.get("7") else FAIL}
+    degen = str(real.get("degenerate") or "")  # 跑通了但没有结论（空组合），下面两格要点名
     rows = []
     for cid, text, _key in CRITERIA:
         rows.append({"判据": cid + " " + text, "代码/测试侧": code[cid],
@@ -811,6 +838,9 @@ def st_status(ok2: bool, ok3: bool, ok4: bool, ok5: bool, ok6: bool, ok7: bool,
                          "6": "RUNBOOK 第4→5→6步：panel.pkl + reports/real/ 的四页表与图",
                          "7": "RUNBOOK 第8步：reports/MEMO.md 六段有内容并引用 >=3 个真实产物",
                      }[cid]})
+        if degen and cid in ("4", "6"):
+            # 假绿比红更危险：这一格为什么不算达成要写进表里，不能只留一个 RUNBOOK 链接。
+            rows[-1]["还差什么"] += "；当前" + degen
     tab = pd.DataFrame(rows)
     tab.insert(0, "编号", [c[0] for c in CRITERIA])
     tab = tab[["编号", "判据", "代码/测试侧", "真实数据侧", "还差什么"]]

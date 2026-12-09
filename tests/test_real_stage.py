@@ -23,32 +23,48 @@ from w1 import synth as SY  # noqa: E402
 AKSHARE_SOURCE = "akshare(原样落盘) + w1.ak_io.build_panel"
 
 
-def _fake_real_panel():
+def _fake_real_panel(n_dates: int = 420, n_codes: int = 90) -> dict:
     """把合成面板伪装成「akbuild 装配出来的真实面板」：只改来历标记，不改数字。
 
     这样同一批 st_* 函数在真实口径下也能被跑起来 —— 检验的是分流与状态推导，
     不是市场结论（数字仍然是合成的，所以断言只看文件、措辞和口径，不看数值本身）。
     """
-    p = dict(SY.make_full_panel(n_dates=420, n_codes=90, seed=3))
+    # synth 自己的抽样参数也要跟着缩（n_delist=8 在 12 只面板上会「抽样比总体还大」直接抛错）
+    n_delist = 8 if n_codes >= 90 else 2
+    p = dict(SY.make_full_panel(n_dates=n_dates, n_codes=n_codes, seed=3, n_delist=n_delist,
+                                n_late_list=min(10, max(1, n_codes // 4)),
+                                n_div=min(140, n_codes * 2)))
     p.pop("_rng", None)
-    p["_meta"] = dict(p.get("_meta", {}), source=AKSHARE_SOURCE, n_delist=8, n_skipped=0,
+    p["_meta"] = dict(p.get("_meta", {}), source=AKSHARE_SOURCE, n_delist=n_delist,
+                      n_skipped=0,
                       industry_is_pit=False, built_at_utc="2026-12-06T00:00:00+00:00",
                       cash_div_scale=10.0, qfq_disposition="未提供", market_cap_source="test")
     return p
 
 
-@pytest.fixture()
-def real_env(local_base, monkeypatch, request):
+def _mk_env(local_base, monkeypatch, request, panel):
     """把 PANEL_PKL / REPORTS 指到工程内临时目录（本机 %TEMP% 不可写）。"""
     base = os.path.join(local_base, "real_stage_" + request.node.name)
     reports = os.path.join(base, "reports")
     os.makedirs(reports, exist_ok=True)
     pkl = os.path.join(base, "panel.pkl")
     with open(pkl, "wb") as f:
-        pickle.dump(_fake_real_panel(), f)
+        pickle.dump(panel, f)
     monkeypatch.setattr(RA, "PANEL_PKL", pkl)
     monkeypatch.setattr(RA, "REPORTS", reports)
     return {"base": base, "reports": reports, "pkl": pkl}
+
+
+@pytest.fixture()
+def real_env(local_base, monkeypatch, request):
+    return _mk_env(local_base, monkeypatch, request, _fake_real_panel())
+
+
+@pytest.fixture()
+def thin_real_env(local_base, monkeypatch, request):
+    """12 只：低于因子门（winsor/zscore min_n=20、neutralize min_n=30、quantile min_names=30）。
+    流水线照样跑完不抛异常，但权重表全零 —— 这就是 2026-12-09 骗过判据 4 的那个现场。"""
+    return _mk_env(local_base, monkeypatch, request, _fake_real_panel(n_codes=12))
 
 
 def _read(p):
@@ -76,6 +92,46 @@ def test_real_panel_produces_real_reports(real_env):
     assert "BUILD_REPORT.md" in surv and "随机撒" not in surv
     # 真实口径不许往 selftest/ 里写东西（反向分流同样要成立）
     assert not os.path.exists(os.path.join(rep, "selftest"))
+
+
+def test_thin_cross_section_is_not_green(thin_real_env):
+    """跑通 != 达成：横截面不够时组合是空的，判据 4/6 必须判红（KNOWN_BUGS S 节）。
+
+    2026-12-09 的真实面板 14 只：real_backtest PASS、平均单边换手 0.00%、04_costs.md
+    六行全 0、判据 4 判绿。门只看「有没有抛异常」，于是空结论被当成通过 —— 读者会
+    把它读成「真实数据上这个策略不赚钱」，或者更糟：「判据 4 已过」。
+    """
+    res = RA.stage_real()
+    assert "空组合" in res["degenerate"], res
+    assert res["4"] is False, "空组合不许把判据 4 算成达成"
+    assert res["6"] is False, "判据 6 要四页表与图，其中一页是空表也不算"
+    txt = _read(os.path.join(thin_real_env["reports"], "real", "04_costs.md"))
+    assert "本页为什么不算达成" in txt and "空组合" in txt, "判据页第一段必须自报家门"
+    log = [t for t in RA._STATUS if t[0] == "real_backtest"]
+    assert log[-1][1] == RA.FAIL and "不算判据 4/6 的证据" in log[-1][2], log[-1]
+    log4 = [t for t in RA._STATUS if t[0] == "real_criterion4_costs"]
+    assert log4[-1][1] == RA.FAIL, log4[-1]
+    txt5 = _read(os.path.join(thin_real_env["reports"], "real", "05_execution_lag.md"))
+    assert "本页为什么不算达成" in txt5, "05 页三行全 0 也一样不算达成，得先说破"
+    log5 = [t for t in RA._STATUS if t[0] == "real_robustness_lag"]
+    assert log5[-1][1] == RA.FAIL and "闸门照常" in log5[-1][2], log5[-1]
+    RA.st_status(True, True, True, True, True, True, RA.PASS, res)
+    st = _read(os.path.join(thin_real_env["reports"], "STATUS.md"))
+    assert "空组合" in st, "STATUS 的「还差什么」要点名为什么红，不能只留一个 RUNBOOK 链接"
+
+
+def test_st_costs_caveat_forces_red(real_env):
+    """caveat 只许出现在真实侧调用点：合成侧不传，行为一字不变。"""
+    bt = RA.PL.run_backtest(_fake_real_panel())
+    w = RA.MODE_REAL.writer()
+    assert RA.st_costs(w, bt, RA.MODE_REAL, caveat="横截面不够（人造）") is False
+    txt = _read(os.path.join(real_env["reports"], "real", "04_costs.md"))
+    assert "本页为什么不算达成" in txt and "人造" in txt
+    log = [t for t in RA._STATUS if t[0] == "real_criterion4_costs"]
+    # 合成口径必须另起一个 writer：拿真实 writer 去写 selftest/ 会被分流门当场拒掉
+    assert RA.st_costs(RA.MODE_SYNTH.writer(), bt, RA.MODE_SYNTH) is True
+    txt2 = _read(os.path.join(real_env["reports"], "selftest", "04_costs.md"))
+    assert "本页为什么不算达成" not in txt2
 
 
 def test_provenance_is_required(real_env):

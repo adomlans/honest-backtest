@@ -4,7 +4,7 @@
 
 > **当前状态：`<v1.0`** —— 真实数据侧判据未达成。逐条状态见 `reports/STATUS.md`，那一页由 `run_all.py` 产出、人不许手填，所以它现在写着 FAIL 就是真 FAIL。
 >
-> **体检档案现在是全的**：全量 `pytest` 196 条，本机 195 passed / 1 skipped / 0 failed。第 3 轮曾被一次 `--only` 操作把档案覆盖成 4 个端点、留下一条设计内的红；第 4 轮全量重测后它自己变绿了 —— 手改那个 JSON 让它变绿 = 造假（事故全过程在 `KNOWN_BUGS.md` G 节）。
+> **体检档案现在是全的**：全量 `pytest` 198 条，本机 197 passed / 1 skipped / 0 failed。第 3 轮曾被一次 `--only` 操作把档案覆盖成 4 个端点、留下一条设计内的红；第 4 轮全量重测后它自己变绿了 —— 手改那个 JSON 让它变绿 = 造假（事故全过程在 `KNOWN_BUGS.md` G 节）。
 
 ## 硬验收判据（全部满足才算 v1.0，缺一条不算完成）
 1. KF 对齐：用 Ken French 数据自建 MOM/HML/SMB 月度组合，与 KF 官方因子序列相关系数 >0.999、月均差 <5bp。不过此关，后续一切结论无效。
@@ -120,7 +120,7 @@ src/w1/metrics.py   IC/ICIR、Newey-West t、Fama-MacBeth、容量、deflated Sh
 src/w1/traps.py     8 条故意写坏的流水线（检测器的靶子）+ 1 条诚实对照
 src/w1/prefixcheck.py 前缀不变性检测（判据 2 的实现）
 src/w1/report.py    口径分流 + markdown 输出 + MANIFEST
-tests/              196 条（本机实测 195 passed / 1 skipped / 0 failed；跳过的那条守的是「空样例只在已登记字段上判红」，没有非空样例时它无话可说）：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例，含「登记不许过期」「missing_ok 凭证必须列全列名」）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
+tests/              198 条（本机实测 197 passed / 1 skipped / 0 failed；跳过的那条守的是「空样例只在已登记字段上判红」，没有非空样例时它无话可说）：前视 / 口径 / 数学 / KF 解析 / akshare 装配 / 真实接口夹具（akprobe 落盘样例，含「登记不许过期」「missing_ok 凭证必须列全列名」）/ 体检脚本 / 真实口径分流（条数以本地运行为准）
 reports/real/        真实面板的四页表 + 图（与 selftest/ 由 ReportWriter 强制分流，互不串门）
 ```
 

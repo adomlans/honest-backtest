@@ -2,19 +2,29 @@
   "start": "20150101",
   "end": "20251231",
   "keys": [
-    "dividend_sina"
+    "hist_raw",
+    "hist_hfq"
   ],
   "n_codes": 40,
-  "written": 17,
-  "already_there": 23,
-  "failures": 8,
+  "written": 2,
+  "already_there": 22,
+  "failures_this_run": 8,
+  "failures_carryover": 8,
   "empty_shards": 0,
-  "failures_by_key": {},
-  "failures_by_kind": {},
-  "circuit_broken": [],
+  "failures_by_key": {
+    "hist_hfq": 4,
+    "hist_raw": 4
+  },
+  "failures_by_kind": {
+    "网络拒绝": 8
+  },
+  "circuit_broken": [
+    "hist_hfq",
+    "hist_raw"
+  ],
   "soft_retries": 1,
   "akshare": "1.18.97",
-  "elapsed_sec": 136.5,
-  "at_local": "2026-12-08 15:45:46",
+  "elapsed_sec": 462.2,
+  "at_local": "2026-12-09 19:20:41",
   "note": "原样落盘，未改列名/未去重/未排序；加工只发生在 akbuild.py"
 }
