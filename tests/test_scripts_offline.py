@@ -152,11 +152,11 @@ def test_akfetch_helpers_offline(monkeypatch):
     monkeypatch.setattr(m, "OUT", d)          # 分片目录换到临时现场，其余逻辑一行不改
     argv = SimpleNamespace(codes_file=None, codes="600000,000001")
     fails = []
-    codes = m.resolve_codes(None, argv, fails)
+    codes = m.resolve_codes(None, argv, fails, {})
     assert codes == ["000001", "600000"], codes
     assert fails == []
     argv2 = SimpleNamespace(codes_file=None, codes=None)
-    got = m.resolve_codes(None, argv2, fails)
+    got = m.resolve_codes(None, argv2, fails, {})
     assert "600000" in got and len(got) > 30, "宇宙应当来自清单表（含退市表）"
 
 
@@ -342,3 +342,42 @@ def test_akfetch_network_refusal_still_spends_the_whole_retry_budget():
     assert len(calls) == 4, "网络拒绝要跑满 retries+1，实际调了 %d 次" % len(calls)
     assert ei.value.kind == m.NET_KIND
     assert ei.value.attempts == 4
+
+def test_akfetch_summary_separates_this_run_failures_from_the_ledger_carryover():
+    """口径 bug：一次零失败的续跑打印出失败 8 条，因为总数把别的端点的历史条目算了进来。
+
+    2026-12-08 15:45 实测：dividend_sina 40 只全部落盘、failures_by_key 是空的，
+    收尾仍写失败 8 条，而同一屏的失败按端点分是空的 —— 两行自相矛盾。
+    照那个数字行动就是拿错误口径做决定：该补的是 hist_sina / 东财 dividend，不是刚通的分红。
+    """
+    m = _load_akfetch("carry")
+    soft = "软拒答(响应无载荷)"
+    ledger = ([{"key": "hist_sina", "code": "600806", "kind": soft}]
+              + [{"key": "dividend", "code": "000004", "kind": soft}]) * 4
+    kept, carry = m.split_ledger(ledger, ["dividend_sina"])
+    assert len(kept) == 8 and carry == {"hist_sina": 4, "dividend": 4}, carry
+    line = m.failure_headline(17, 23, 0, len(kept), carry)
+    assert "本次失败 0 条" in line, line
+    assert "遗留 8 条" in line and "hist_sina=4" in line and "dividend=4" in line, line
+    assert "失败 8 条" not in line, line
+    # 同一批遗留 + 本次真炸 2 条：两个数同时出现，互不吞掉
+    line2 = m.failure_headline(10, 0, 2, len(kept), carry)
+    assert "本次失败 2 条" in line2 and "遗留 8 条" in line2, line2
+
+
+def test_akfetch_ledger_split_drops_only_the_endpoints_this_run_retries():
+    """续跑语义：本次参与端点的旧条目作废（这轮重新判）；没参与的必须留着，否则抹掉证据。
+
+    顺带钉住 record_failure：只进登记簿、不进重试循环的失败也要计入本次，否则总数与按端点分对不上。
+    """
+    m = _load_akfetch("split")
+    led = [{"key": "dividend", "code": "000004"}, {"key": "hist_sina", "code": "600806"},
+           {"key": "dividend", "code": "000005"}]
+    kept, carry = m.split_ledger(led, ["dividend"])
+    assert [f["key"] for f in kept] == ["hist_sina"], kept
+    assert carry == {"hist_sina": 1}, carry
+    kept2, carry2 = m.split_ledger(led, [])
+    assert len(kept2) == 3 and carry2 == {"dividend": 2, "hist_sina": 1}, (kept2, carry2)
+    fails, by_key = [], {}
+    m.record_failure(fails, by_key, "list_sz", "-", ValueError("boom"))
+    assert len(fails) == 1 and by_key == {"list_sz": 1}, (fails, by_key)

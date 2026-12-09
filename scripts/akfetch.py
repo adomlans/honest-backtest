@@ -151,7 +151,7 @@ def universe_warning(argv, keys):
         log("  剩下的宇宙只有 3632 只，少了沪市在市 2319 只）：这样的冒样只能验链路，不许进判据 3。")
 
 
-def resolve_codes(ak, argv, failures):
+def resolve_codes(ak, argv, failures, fail_by_key):
     codes = []
     if argv.codes_file:
         with open(argv.codes_file, encoding="utf-8") as f:
@@ -177,7 +177,7 @@ def resolve_codes(ak, argv, failures):
             df = AK.read_any(p)
             codes += [AK.norm_code(x) for x in AK.pick(df, ["code"], k)["code"]]
         except Exception as exc:
-            failures.append({"key": k, "code": "-", "error": "清单解析失败 " + str(exc)[:120]})
+            record_failure(failures, fail_by_key, k, "-", "清单解析失败 " + str(exc)[:120])
     codes = sorted(set(codes))
     log("从在市/退市清单得到宇宙 %d 只（在市清单是今日快照，退市清单已并入）" % len(codes))
     return codes
@@ -235,6 +235,42 @@ def heartbeat_line(done, total, elapsed, n_fail, n_empty, eta_after=5):
     return ("  [%s] %d/%d 只；%.1f 只/分钟；剩余约 %.0f 分钟；失败 %d；空分片 %d"
             % (stamp, done, total, rate * 60, (total - done) / max(rate, 1e-9),
                n_fail, n_empty))
+
+
+def split_ledger(ledger, run_keys):
+    """拆登记簿：本次参与端点的旧条目作废（这一轮重新判），其它端点的遗留原样留着。
+
+    遗留不许抹：那些端点这一轮根本没被打过，删条目等于销毁它还没修的证据。
+    """
+    kept = [f for f in ledger if f.get("key") not in run_keys]
+    carry = {}
+    for f in kept:
+        carry[str(f.get("key"))] = carry.get(str(f.get("key")), 0) + 1
+    return kept, carry
+
+
+def record_failure(failures, fail_by_key, key, code, error):
+    """登记一条本次失败：不进重试循环的那几处（清单解析、行业板块）也必须计入本次。
+
+    否则收尾的总数与失败按端点分对不上，又是一条会误导下一步动作的统计。
+    """
+    failures.append({"key": key, "code": str(code), "error": str(error)[:200]})
+    fail_by_key[key] = fail_by_key.get(key, 0) + 1
+
+
+def failure_headline(written, skipped, n_new, carry, carry_by_key):
+    """收尾口径：本次新增失败与登记簿遗留是两个数，不许合成一个。
+
+    2026-12-08 15:45 实测：dividend_sina 40 只零失败、failures_by_key 是空的，
+    收尾却打印失败 8 条 —— 同一屏两行自相矛盾，因为总数取了 len(failures)，
+    里面混着 hist_sina / dividend 上一轮留下的遗留条目。
+    口径错在处置上就是错的：照 8 这个数会去补已经通了的分红，真正没修的反而没人管。
+    """
+    out = "写入 %d 个分片，跳过已存在 %d 个，本次失败 %d 条" % (written, skipped, n_new)
+    if carry:
+        out += "；登记簿另有遗留 %d 条（本次没重试它们：%s）" % (
+            carry, ", ".join("%s=%d" % kv for kv in sorted(carry_by_key.items())))
+    return out + "（明细 data/raw/ak/_failures.json）"
 
 
 def main() -> int:
@@ -299,11 +335,12 @@ def main() -> int:
         log("  为什么不让先拉：列名猜错时装配照样能跑出一个数，而且没人报错 —— 那是最贵的一类错。")
         return 3
     os.makedirs(OUT, exist_ok=True)
-    failures = json.load(open(FAIL_PATH, encoding="utf-8")) if os.path.exists(FAIL_PATH) else []
-    failures = [f for f in failures if not (f["key"] in [e["key"] for e in keys])]
+    ledger = json.load(open(FAIL_PATH, encoding="utf-8")) if os.path.exists(FAIL_PATH) else []
+    failures, carry_by_key = split_ledger(ledger, [e["key"] for e in keys])
+    n_carryover = len(failures)   # 本次未参与端点的历史条目：不清、也不重试，只在收尾单独报
 
     if argv.dry_run:                              # 不联网、不写盘：只把计划摊开
-        codes = apply_sample(resolve_codes(ak, argv, []), argv, log)
+        codes = apply_sample(resolve_codes(ak, argv, [], {}), argv, log)
         universe_warning(argv, keys)
         glob_keys = [e for e in keys if e["scope"] == "once"]
         per_keys = [e for e in keys if e["scope"] == "per_code"]
@@ -406,7 +443,7 @@ def main() -> int:
             names = AK.pick(call(names_e), ["industry"], "行业名")["industry"].astype(str).tolist()
         except Exception as exc:
             names = []
-            failures.append({"key": "industry_name_em", "code": "-", "error": str(exc)[:200]})
+            record_failure(failures, fail_by_key, "industry_name_em", "-", exc)
         log("\n[2/3] 行业成分：%d 个板块（非 PIT，只作快照，见 KNOWN_BUGS）" % len(names))
         for i, nm in enumerate(names):
             try:
@@ -416,14 +453,14 @@ def main() -> int:
                 if i % 20 == 0:
                     log("  %d/%d %s" % (i + 1, len(names), nm))
             except Exception as exc:
-                failures.append({"key": e["key"], "code": nm, "error": str(exc)[:150]})
+                record_failure(failures, fail_by_key, e["key"], nm, exc)
             time.sleep(argv.sleep)
         if rows:
             import pandas as pd
             AK.write_any(pd.concat(rows, ignore_index=True), shard_path("industry_map"), argv.overwrite)
 
     # 3) 逐只
-    codes = apply_sample(resolve_codes(ak, argv, failures), argv, log)
+    codes = apply_sample(resolve_codes(ak, argv, failures, fail_by_key), argv, log)
     universe_warning(argv, keys)
     per_keys = [e for e in keys if e["scope"] == "per_code"]
     n = len(codes) * max(len(per_keys), 1)
@@ -457,7 +494,7 @@ def main() -> int:
         done += 1
         if done % max(argv.heartbeat, 1) == 0 or done == len(codes):
             log(heartbeat_line(done, len(codes), time.time() - t_start,
-                               len(failures), len(empties)))
+                               len(failures) - n_carryover, len(empties)))
 
     with open(FAIL_PATH, "w", encoding="utf-8") as f:
         json.dump(failures, f, ensure_ascii=False, indent=2)
@@ -465,7 +502,8 @@ def main() -> int:
         json.dump(empties, f, ensure_ascii=False, indent=2)
     meta = {"start": argv.start, "end": argv.end, "keys": [e["key"] for e in keys],
             "n_codes": len(codes), "written": written, "already_there": skipped,
-            "failures": len(failures), "empty_shards": len(empties),
+            "failures_this_run": len(failures) - n_carryover,
+            "failures_carryover": n_carryover, "empty_shards": len(empties),
             "failures_by_key": dict(sorted(fail_by_key.items())),
             "failures_by_kind": dict(sorted(fail_by_kind.items())),
             "circuit_broken": sorted(dead), "soft_retries": argv.soft_retries,
@@ -476,15 +514,17 @@ def main() -> int:
     with open(META_PATH, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     io_raw.write_registry(OUT, os.path.join(OUT, "_registry.json"))
-    log("\n写入 %d 个分片，跳过已存在 %d 个，失败 %d 条（明细 data/raw/ak/_failures.json）"
-        % (written, skipped, len(failures)))
+    log("\n" + failure_headline(written, skipped, len(failures) - n_carryover,
+                                n_carryover, carry_by_key))
     log("空分片 %d 个（接口通了但零行）：data/raw/ak/_empties.json"
         % len(empties))
     log("  空分片也算已拉过、续跑会跳过：换窗口/换端点要 --overwrite 或先删对应分片")
     log("登记表已更新：data/raw/ak/_registry.json")
     log("下一步：python scripts/akbuild.py --start %s --end %s" % (argv.start, argv.end))
-    if failures:
-        log("有失败项：先修端点/参数再补拉（这个脚本会自动跳过已存在的分片，重跑即续传）")
+    if len(failures) > n_carryover:
+        log("本次有失败项：先修端点/参数再补拉（这个脚本会自动跳过已存在的分片，重跑即续传）")
+    elif n_carryover:
+        log("本次零失败；遗留项是上一轮别的端点留下的，要补就显式把那些端点写进 --only")
     if fail_by_kind:
         log("失败按类型分：%s" % ", ".join("%s=%d" % (k, v) for k, v in sorted(fail_by_kind.items())))
         log("  网络拒绝=换时段/降并发再来；软拒答=HTTP 200 但响应里没 data 节点，同一秒重试也是空，"

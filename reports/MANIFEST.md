@@ -335,3 +335,16 @@
 | selftest/fig/README.md | synthetic | 48fe47799558 | 113 | 2026-12-08 14:26:46 |
 | TESTLOG.md | real | 4e8fed245096 | 334 | 2026-12-08 14:27:35 |
 | STATUS.md | real | 6c6e85633835 | 1717 | 2026-12-08 14:27:35 |
+| real/03_survivorship.md | real | 1e599cf70564 | 2029 | 2026-12-09 07:59:04 |
+| real/04_costs.md | real | 5cacfac0c6c5 | 1213 | 2026-12-09 07:59:04 |
+| real/05_execution_lag.md | real | ed5e5d863b7f | 2009 | 2026-12-09 07:59:05 |
+| real/fig/README.md | real | bb7e046049cf | 193 | 2026-12-09 07:59:06 |
+| selftest/00_env.md | synthetic | fdefa8f5d14f | 1612 | 2026-12-09 07:59:06 |
+| selftest/02_prefixcheck.md | synthetic | d0d7934a0ed4 | 3023 | 2026-12-09 07:59:12 |
+| selftest/03_survivorship.md | synthetic | b2263652078d | 4050 | 2026-12-09 07:59:12 |
+| selftest/04_costs.md | synthetic | 8c637a35ebd0 | 1476 | 2026-12-09 07:59:13 |
+| selftest/05_execution_lag.md | synthetic | f62e0d876055 | 2150 | 2026-12-09 07:59:13 |
+| selftest/06_perf_ic.md | synthetic | c0f2b3dfff55 | 2594 | 2026-12-09 07:59:13 |
+| selftest/fig/README.md | synthetic | 48fe47799558 | 113 | 2026-12-09 07:59:13 |
+| TESTLOG.md | real | f82d2687b0e0 | 334 | 2026-12-09 07:59:59 |
+| STATUS.md | real | 6c6e85633835 | 1717 | 2026-12-09 07:59:59 |
