@@ -27,8 +27,8 @@
 | 5 因子 月度 (5_Factors_Monthly.zip) | 同上, 5 因子（RMRF, SMB, HML, RMW, CMA） | | HML 用 ME/BM 分组、BM 用 12 月年报（非公告日），与本项目"公告日生效"口径必然有差，差多少必须量化 | 判据 1 | 同上 | 未下载 |
 | 动量组合 10_Portfolios_Prior_12_2 (10_...) | 同上, Momentum portfolios, formations 12-2 | |  formation 期跳过 1 个月；A 股停牌/壳价值会系统性压低动量溢价，对不齐不等于代码错 | 判据 1 | 同上 | 未下载 |
 | 25 组合 ME/BE 5x5 (25_Portfolios_ME_BE_5x5) | 同上 | | NYSE 破断点 + ME 分组，SMB 用 2x3 构造：与 w1/kfalign.py 的 5x5 平均口径不同，两种都要算并并列报告 | 判据 1、SMB 构造 | 同上 | 未下载 |
-| MF_dates / ret_delist（含退市收益） | KF `MF_dates.zip` 的 `ret_delist` 表 | | 退市当月收益按公司是否"坏"退市分类赋值，不是真实成交价；只能用来核对我们的退市处理，不能当 A 股答案 | 判据 3 退市处理 | 同上 | 未下载 |
-| Time Series Breakoffs（上市/退市计数） | KF Data Library 同名表 | | 年度 NYSE/AMEX/NASDAQ 上市与退市数量，用来对照我们宇宙规模随时间的收缩 | 判据 3 | 同上 | 未下载 |
+| MF_dates / ret_delist（含退市收益） | KF 公开库未提供对应文件（2026-12-16 遍历 data_library 全部 ftp/*.zip 与非 zip 链接、直连 20+ 候选名均 404；是否属 CRSP 侧退市收益表未证实） | —（公开站点未提供） | 原拟用途：退市当月收益按 good/bad 退市分类赋值，只用于核对退市处理，不能当 A 股答案；现不获取，判据 3 改以 A 股退市清单侧自证 | 判据 3 退市处理（交叉验证件，非必需） | —（无文件可测） | 公开站点未提供；不追 CRSP 收费库 |
+| Time Series Breakoffs（上市/退市计数） | KF 公开库未提供对应文件（同上核查；已拆 F-F_Benchmark_Portfolios_Annual/Monthly 核对，包内为组合收益率，非上市/退市计数） | —（公开站点未提供） | 原拟用途：年度 NYSE/AMEX/NASDAQ 上市与退市数量，对照宇宙规模收缩；现不获取 | 判据 3（交叉验证件，非必需） | —（无文件可测） | 公开站点未提供；不追 CRSP 收费库 |
 
 ## 二、A 股行情与公司行为：akshare 1.18.97（东财/新浪/交易所）
 

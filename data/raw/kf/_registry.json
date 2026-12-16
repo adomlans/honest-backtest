@@ -1,0 +1,37 @@
+{
+  "_built_at_utc": "2026-12-16T08:16:15+00:00",
+  "_root": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data\\raw\\kf",
+  "_self_excluded": "_registry.json",
+  "files": {
+    "10_Portfolios_Prior_12_2_CSV.zip": {
+      "bytes": 119231,
+      "mtime_utc": "2026-12-16T08:10:23+00:00",
+      "sha256": "3e998f9accb367c4085a889757fd9e36aa0e24734393f4a5aa11f8a6f9cea9f1"
+    },
+    "25_Portfolios_5x5_CSV.zip": {
+      "bytes": 549792,
+      "mtime_utc": "2026-12-16T08:11:13+00:00",
+      "sha256": "2620276e6c6bc05e53ced0e329e4285ade808c5f27e195e4bf4615a87e1b1e81"
+    },
+    "F-F_Momentum_Factor_CSV.zip": {
+      "bytes": 5612,
+      "mtime_utc": "2026-12-16T08:16:01+00:00",
+      "sha256": "ea83a1f0152077a624330ebe273e38b7e2c817c51950acf5365fd299b25ac60b"
+    },
+    "F-F_Research_Data_5_Factors_2x3_CSV.zip": {
+      "bytes": 11961,
+      "mtime_utc": "2026-12-16T08:10:22+00:00",
+      "sha256": "d261c5ca313a95388bd06ccbd619ab2ea89e903460542ae7b3afe1ee8e4a9422"
+    },
+    "F-F_Research_Data_Factors_CSV.zip": {
+      "bytes": 13094,
+      "mtime_utc": "2026-12-16T08:10:20+00:00",
+      "sha256": "f1a8f8fbe751f733e5d4382744cbf0732160a288f10af8aba400867d8fa029ba"
+    },
+    "F-F_Research_Data_Factors_daily_CSV.zip": {
+      "bytes": 178487,
+      "mtime_utc": "2026-12-16T08:10:18+00:00",
+      "sha256": "22ddbe90cb8a14084074524f6c5c2b7d64f79ae31c7575143cefc0e68e0199fa"
+    }
+  }
+}
