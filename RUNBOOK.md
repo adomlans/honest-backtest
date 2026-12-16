@@ -114,6 +114,7 @@ python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --codes "00000
   **读收尾那两行，别读中间刷屏**：能通/不能通是按端点分层的，一个总数没有信息量。
 - **产出**：`data/raw/ak/<端点key>/*.parquet`、`_empties.json`、`_fetch_meta.json`、`_registry.json`。
 - **空分片（`shape=(0,0)`）也算已拉过**：续跑会跳过它们。所以别把「文件在」当「有数据」，要看 `_empties.json`。
+- **`hist_sina` 躺在默认 `--skip` 清单里**：`--only hist_sina` 单用会被静默拦掉（0 类 0 片，2026-12-16 实测）。要打开新浪日线必须写全 --skip：`--only hist_sina --skip hist_qfq allotment_sina mv_daily index_cons`。现在 --only 与 --skip 点到同一端点时脚本会当场警告。
 - **过**：`--dry-run` 显示待发请求数远小于第 2 步；且下面这条不报错：
   `python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231 --limit 30 --allow-snapshot --volume-source hist_raw`
   （这一步只验证装配代码能吃 parquet；`--allow-snapshot` 出来的东西**不许当结论**，宇宙是今日快照。）
@@ -155,6 +156,7 @@ python -X utf8 scripts/akbuild.py --start 20150101 --end 20251231
 | `剔出宇宙的 B 股` | 一个非零数（2026-12-07 实测 30 只：沪退市 7 只 900xxx + 深退市 23 只 200xxx） | 报 0 只 = 退市清单没读全；面板里出现 900/200 开头代码 = 硬闸被绕过，停下来查 `ak_io.B_SHARE_PREFIXES` |
 | `剔掉的缺公告日财务行` | 一个非零小数 + 被剔行的报告期范围（实测：东财早年年报没有 `NOTICE_DATE`） | 报"不知道"= 调用方没把 attrs 传下来，别把它当成 0 |
 | `有日线但没有分红表的标的数` | 要么是 0，要么**点名**若干 6 位代码（实测 12 只抽样报 4 只：000004/000005/000016/000018） | 缺分片 != 从不分红：TR 会漏现金红利（偏保守）。按说明里的命令补拉 `--only dividend --codes ...` 再重跑 akbuild；报 0 也要确认 dividend 真的拉过 |
+| `日线价格来源与回退` | 东财/新浪只数 + 归一说明；混源时新浪码 volume 已按 ÷100 归一 | 出现「未登记」= 调用方没传 price_source，停下来查 akbuild；新浪码成交量与原始分片比 Should 差 100 倍 |
 
 - **另外两处不许忽略**：`行业分类是否PIT = 否`（今日快照，别拿它做历史行业中性化还不自知）；`厂商前复权列处置 = 已判定为前复权并被拒绝`（这条出现是好事）。
 - 耗时：**5-15 分钟**（几千个 parquet 读入 + 面板装配）。
@@ -177,7 +179,7 @@ python -X utf8 run_all.py
 1. 到 `https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html` 下载 7 个 zip（3/5 因子 日度+月度、`10_Portfolios_Prior_12_2`、`25_Portfolios_ME_BE_5x5`、`MF_dates`、Time Series Breakoffs），**原样**放进 `data/raw/kf/`（不许解压后改名）。
 2. `python -X utf8 run_all.py --register` → 给 `data/raw/**` 记 sha256（此后改一个字节都会被 stage1 抓到）。
 3. `python -X utf8 scripts/kfalign_run.py --list` → 打印 zip 里的**真实表名** + 一段可粘贴的「对齐」声明。
-4. 把那段粘进 `data/raw/kf/_layout.json`，然后**逐字符核对**表名/列名/轴向；5x5 表必须在 `列标签` 里显式声明 `维度1/维度2/主序`（两种排布从表头分不出来，猜错 = 因子含义整体错位但相关系数照样 0.9x）。
+4. 把那段粘进 `config/kf_layout.json`，然后**逐字符核对**表名/列名/轴向；5x5 表必须在 `列标签` 里显式声明 `维度1/维度2/主序`（两种排布从表头分不出来，猜错 = 因子含义整体错位但相关系数照样 0.9x）。
 5. `python -X utf8 scripts/kfalign_run.py` → 产出 `reports/kf_alignment.md`，退出码即判定；再 `python -X utf8 run_all.py` 让状态落进 STATUS。
 - **过**：corr > 0.999 且月均差 < 5bp 且 beta≈1。对不齐时**先怀疑口径**（月末取样、RF 扣法、 formation 期跳月、NYSE 破断点），别调阈值。
 - 耗时：下载 30-60 分钟（看网络），跑 <1 分钟。

@@ -44,7 +44,7 @@ TODO（真实数据）：把上面这个命题用真实面板检验一次，并�
 - 因子对齐（判据 1）：与 KF 官方序列 corr >0.999 且月均差 <5bp 且 |beta-1| <= 0.02 才算过关，
   产物 `reports/kf_alignment.md`（六指标一起看：corr / 均值差bp / 差值 NW t / beta / alpha / 覆盖）。
   TODO：下载 KF zip → `run_all.py --register` → `python scripts/kfalign_run.py --list`
-  → 把打印出的 `对齐` 段落粘进 `data/raw/kf/_layout.json` 并逐字符核对表名/列名/轴向（5x5 表必须填 `列标签`）
+  → 把打印出的 `对齐` 段落粘进 `config/kf_layout.json` 并逐字符核对表名/列名/轴向（5x5 表必须填 `列标签`）
   → `python scripts/kfalign_run.py`。这一步不需要联网：官方序列就在同一个 zip 里。
 - 收益 + 换手（必须并列，判据 3/4）：TODO。
 - 成本敏感性：gross / 10bp / 20bp / 40bp 四档 × 两种冲击模型，`costs.py` 已实现，自检侧的六组结果见

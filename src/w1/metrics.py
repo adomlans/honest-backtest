@@ -197,12 +197,14 @@ def fama_macbeth(
     for nm in names:
         idx = idx.intersection(pd.DatetimeIndex(chars[nm].index))
     coefs = []
+    best_n = 0
     for d in idx:
         y = fwd_ret.loc[d]
         base = pd.DataFrame({"y": y})
         for nm in names:
             base[nm] = chars[nm].loc[d]
         data = base.dropna()
+        best_n = max(best_n, len(data))
         if len(data) < int(min_n):
             continue
         X = data[names].values.astype(float)
@@ -213,6 +215,13 @@ def fama_macbeth(
             continue
         b, *_ = np.linalg.lstsq(X[ok], data["y"].values.astype(float)[ok], rcond=None)
         coefs.append(b)
+    if not coefs:
+        raise ValueError(
+            ("Fama-MacBeth 一期都没做成：共 %d 期，最宽的一期横截面只有 %d 个标的同时有全部特征与 y"
+             "（门槛 min_n=%d，每期至少要这么多）。门槛不放宽——扩宇宙或补特征覆盖是唯一出路；"
+             "算不出来是数据事实，必须披露，不是可以绕过的检查。")
+            % (len(idx), best_n, int(min_n))
+        )
     labels = (["const"] if with_const else []) + names
     C = pd.DataFrame(coefs, columns=labels)
     rows = []

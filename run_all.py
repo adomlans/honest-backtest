@@ -53,7 +53,7 @@ REG = "_registry.json"
 PROC = os.path.join(ROOT, "data", "processed")
 REPORTS = os.path.join(ROOT, "reports")
 PANEL_PKL = os.path.join(PROC, "panel.pkl")
-LAYOUT = os.path.join(RAW_KF, "_layout.json")
+LAYOUT = os.path.join(ROOT, KA.LAYOUT_REL)  # 单一事实源 w1.kfalign.LAYOUT_REL：config/kf_layout.json，不进 raw 证据目录
 SKIP, TODO, FAIL, PASS, NA = "SKIP", "TODO", "FAIL", "PASS", "N/A"
 _STATUS: list = []
 
@@ -161,14 +161,18 @@ def stage_kf() -> str:
         tables = {}
         for z in zips:
             try:
-                tables[os.path.basename(z)] = KF.read_kf_zip(z)
+                # read_kf_zip 返回 {member 全名: KFTable}；write_layout_template 与 kfalign_run
+                # 都按 member 全名查表，这里必须摊平合并 —— 按 zip 名嵌套会 AttributeError。
+                tables.update(KF.read_kf_zip(z))
             except Exception as exc:
                 print("    读 %s 失败：%s" % (os.path.basename(z), exc))
         if not tables:
             note("kf_alignment", FAIL, "zip 都读不出表：把 inspect() 的输出贴到 KNOWN_BUGS.md")
             return FAIL
-        KF.write_layout_template(LAYOUT, tables)
-        note("kf_alignment", TODO, "已生成 data/raw/kf/_layout.json：填好每个表的行列表头语义后重跑")
+        # 模板函数在 kfalign（KA.write_layout_template），之前误写 KF —— KF 阶段一直 SKIP 没炸，
+        # zip 一落地就 AttributeError。骨架键 = zip 内 member 全名，与 read_kf_zip 查表键同源。
+        KA.write_layout_template(LAYOUT, tables)
+        note("kf_alignment", TODO, "已生成 config/kf_layout.json：填好每个表的行列表头语义后重跑")
         return TODO
     # 官方因子序列就在同一个 zip 里，这一步不需要联网；真正的执行者是 scripts/kfalign_run.py
     import subprocess
@@ -183,7 +187,7 @@ def stage_kf() -> str:
         note("kf_alignment", PASS, "对齐审计 PASS（详见 reports/kf_alignment.md）")
         return PASS
     if q.returncode == 2:
-        note("kf_alignment", TODO, "zip 已在，但 _layout.json 的\"对齐\"段落没填：跑 python scripts/kfalign_run.py --list")
+        note("kf_alignment", TODO, "zip 已在，但 config/kf_layout.json 的\"对齐\"段落没填：跑 python scripts/kfalign_run.py --list")
         return TODO
     if q.returncode == 3:
         note("kf_alignment", FAIL, "表名/列名/轴向对不上（拒绝猜）：" + out[-1][:110] if out else "见输出")
@@ -649,6 +653,35 @@ def run_backtest_cached(panel: dict, use_realizability: bool, bt: dict):
     return _CACHE[key]
 
 
+def _fm_disclosure(panel: dict, sig: pd.DataFrame, bm_m: pd.DataFrame,
+                   bm_raw_m: pd.DataFrame, min_n: int, fm_err: str) -> str:
+    """FM 算不出来时 06 页照常写出：这一栏换成「为什么算不出来 + 差多少」的披露。
+
+    不放宽 min_n、不换别的回归顶替：做不成就是做不成，页面保留缺失的事实，
+    st_perf 相应返回 False —— 判据 6 真实侧保持红，与「对账做不成 ⇒ 判据 2 红」同一哲学。
+
+    为什么两层分开报（2026-12-16 现场自相矛盾后修正）：旧版只报加工后 bm 的重叠
+    （=0），又同时说「N 只拉过 balance_sheet」，读者会当数据 bug。实际上 bm_raw
+    （缩尾/中性化之前）有值，是 CharacterConfig.min_names 把不足门槛的列整列置零。
+    两层各报各的数，谁也不许替谁背锅。
+    """
+    n_panel = int(panel["close"].shape[1])
+    both_raw = int((sig.notna() & bm_raw_m.notna()).sum(axis=1).max())
+    both_after = int((sig.notna() & bm_m.notna()).sum(axis=1).max())
+    n_fund = int(panel["fundamentals"]["code"].nunique()) if len(panel["fundamentals"]) else 0
+    return (
+        "本期算不出来：" + fm_err + "\n"
+        + ("差距量化（两层分开看，只报加工后的 0 会被误读成数据 bug）：\n"
+           "① 原始层有数：面板 %d 只，其中拉过 balance_sheet（有财务记录）的 %d 只；"
+           "每期同时有 mom 与 bm_raw（缩尾/中性化之前的原始账面市值比）的标的最多 %d 只 —— 财务分片没白拉。\n"
+           "② 加工层清零：CharacterConfig.min_names=%d，winsorize/neutralize 把不足门槛的列整列置 NaN；"
+           "%d < %d ⇒ bm 整列被清零，「每期同时有 mom 与 bm 的标的 %d 只」是门槛的结果，不是缺数据。\n"
+           "就算不清零也不够：回归侧 fama_macbeth 自己还有横截面门槛（报错原文里的 min_n），%d 只同样够不着。\n"
+           "门槛不放宽：扩宇宙或补财务分片是唯一出路。这一栏是事实披露，不是可以绕过的检查。")
+        % (n_panel, n_fund, both_raw, min_n, both_raw, min_n, both_after, both_raw)
+    )
+
+
 def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> bool:
     cfg = PL.CharacterConfig()
     me = me_of(panel)
@@ -663,14 +696,21 @@ def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> 
         "动量 多空 5v5（真实面板，默认 T1 收盘 + 可成交性）"))
     perf2 = MT.perf_table(PR.tr_returns(panel["tr"]).where(panel["close"].notna()).mean(axis=1)
                           .rename("宇宙等权基准"), 252, label="宇宙等权（不做选择）")
-    fm = MT.fama_macbeth({"mom": sig, "bm": chars["bm"].reindex(me)}, MT.fwd_return(tr_m, 1), lags=1)
+    bm_m = chars["bm"].reindex(me)
+    fm, fm_err = None, ""
+    try:
+        fm = MT.fama_macbeth({"mom": sig, "bm": bm_m}, MT.fwd_return(tr_m, 1), lags=1)
+    except ValueError as exc:
+        fm_err = str(exc)
     cap = MT.capacity_report(bt["w_trade"], panel["adv"].reindex(bt["w_trade"].index))
     blocks = [
         (m.either("绩效（合成数据 ⇒ 这些数字只用来证明流水线取数无误，禁止外推）",
                   "绩效（真实面板 ⇒ 诚实口径下的结果，仍不是「策略有效」的结论）"), perf),
         ("同一个宇宙不做任何选择的基准", perf2),
         ("月度 RankIC（信号 vs 未来收益；两个口径的差别就是建仓滞后）", ics),
-        ("Fama-MacBeth 横截面回归（植入的 mom_k 应当被恢复到接近真值）", fm),
+        (m.either("Fama-MacBeth 横截面回归（植入的 mom_k 应当被恢复到接近真值）",
+                  "Fama-MacBeth 横截面回归（真实面板上的描述性统计）"),
+         fm if fm is not None else _fm_disclosure(panel, sig, bm_m, chars["bm_raw"].reindex(me), cfg.min_names, fm_err)),
         ("容量（按成交额与平方根冲击；判据 4 的“容量”那一栏）", cap),
         ("反判据声明", (
             m.either(
@@ -689,14 +729,16 @@ def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> 
                 m.either("绩效与 IC（合成）+ 反判据声明", "绩效与 IC（真实面板）+ 反判据声明"),
                 blocks, stamp=m.stamp)
     ic_mean = float(ic0.mean())
-    ok = bool(len(perf) and np.isfinite(ic_mean))
+    fm_ok = fm is not None
+    ok = bool(len(perf) and np.isfinite(ic_mean)) and fm_ok
     print(RP.md_table(perf))
     print(RP.md_table(ics))
     m.note("selftest_perf", PASS if ok else FAIL,
            m.either("IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（植入强度已知，非市场结论）",
                     "IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（真实面板，非有效性结论）")
            % (ic_mean, float(ic0.mean() / ic0.std()) if float(ic0.std()) > 0 else float("nan"),
-              MT.annualized_return(ret, 252) * 100.0, MT.sharpe(ret, 252)))
+              MT.annualized_return(ret, 252) * 100.0, MT.sharpe(ret, 252))
+           + ("" if fm_ok else "；Fama-MacBeth 算不出来：" + fm_err[:160]))
     return ok
 
 
@@ -829,7 +871,7 @@ def st_status(ok2: bool, ok3: bool, ok4: bool, ok5: bool, ok6: bool, ok7: bool,
         rows.append({"判据": cid + " " + text, "代码/测试侧": code[cid],
                      "真实数据侧": data_side[cid],
                      "还差什么": {
-                         "1": "RUNBOOK 第7步：下载 KF zip → run_all --register → kfalign_run --list → 填 _layout.json 的 对齐 段落",
+                         "1": "RUNBOOK 第7步：下载 KF zip → run_all --register → kfalign_run --list → 填 config/kf_layout.json 的 对齐 段落",
                          "2": "无（检测器不依赖真实数据）",
                          "3": "RUNBOOK 第4-5步：akfetch 拉全 → akbuild 装配 → 真实面板的消失标的数与差额",
                          "4": "RUNBOOK 第6步：reports/real/04_costs.md（run_all 自动产出；缺则看 real_backtest 的报错）",

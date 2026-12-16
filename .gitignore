@@ -28,13 +28,12 @@ data/raw/ak/**/*.parquet
 data/raw/ak/**/*.pkl
 data/raw/ak/**/*.csv
 data/raw/ak/_failures.json
-# 入库的"证据"：接口/列名探测结论、校验和登记表、KF 表结构填写
+# 入库的"证据"：接口/列名探测结论、校验和登记表（KF 布局表在 config/kf_layout.json，不进 raw 证据目录）
 !data/raw/ak/_probe.json
 # 例外：probe/ 下的样本是「列名契约」的回归夹具（每端点前 8 行，合计 ~25KB），不是行情载荷。
 # 新克隆要是没有它们，tests/test_probe_fixtures.py 会整组 skip —— 列名改版就没人报警了。
 !data/raw/ak/probe/*.csv
 !data/raw/**/_registry.json
-!data/raw/kf/_layout.json
 # 装配产物可再生（panel.pkl 可能上百 MB），但装配事实报告入库
 data/processed/*
 !data/processed/BUILD_REPORT.md

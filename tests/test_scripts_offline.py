@@ -10,6 +10,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -385,3 +386,72 @@ def test_akfetch_ledger_split_drops_only_the_endpoints_this_run_retries():
     fails, by_key = [], {}
     m.record_failure(fails, by_key, "list_sz", "-", ValueError("boom"))
     assert len(fails) == 1 and by_key == {"list_sz": 1}, (fails, by_key)
+
+
+# ---------------- 价格回退（2026-12-16）：akbuild 路由 + 归一 + 登记 + --skip 撞车警告 ----------------
+def _to_sina_shard(raw_root, code):
+    """把某只票的 hist_raw 分片换成新浪形状（英文列名、volume=股），返回东财手口径数组。"""
+    E = AK.SHARD_EXT
+    df = T.fake_raw()[code]
+    p_raw = os.path.join(raw_root, "hist_raw", str(code).zfill(6) + E)
+    if os.path.exists(p_raw):
+        os.remove(p_raw)
+    sina = pd.DataFrame({"date": df["日期"], "open": df["开盘"], "close": df["收盘"],
+                         "volume": pd.to_numeric(df["成交量"]) * 100,
+                         "amount": df["成交金额"]})
+    d = os.path.join(raw_root, "hist_sina")
+    os.makedirs(d, exist_ok=True)
+    AK.write_any(sina, os.path.join(d, str(code).zfill(6) + E), True)
+    return pd.to_numeric(df["成交量"]).to_numpy()
+
+
+def test_akbuild_routes_sina_fallback_and_normalizes_volume():
+    """一票一源路由 + 成交量 ÷100 归一 + price_source 登记：混两源日线的三件事，一件都不许少。"""
+    import pickle
+    raw = write_fake_raw(fresh("raw_price_fb"))
+    victims = [T.CODES[0], T.CODES[1], T.CODES[2]]
+    lots = {c: _to_sina_shard(raw, c) for c in victims}
+    proc = fresh("proc_price_fb")
+    r = run_build(raw, proc)
+    assert r.returncode == 0, (r.stdout or "")[-1200:] + (r.stderr or "")[-1200:]
+    panel = pickle.load(open(os.path.join(proc, "panel.pkl"), "rb"))
+    ps = panel["_meta"]["price_source"]
+    for c in victims:
+        assert ps.get(c) == "hist_sina", "%s 应走新浪回退：%s" % (c, ps.get(c))
+        got = panel["volume"][c].dropna().to_numpy()
+        assert len(got) == len(lots[c]) and np.allclose(got, lots[c], rtol=1e-9), \
+            "%s 新浪 volume=股应 ÷100 回手" % c
+    assert all(v == "hist_raw" for k, v in ps.items() if k not in victims)
+    assert panel["_meta"]["n_price_sina_fallback"] == 3
+    rep = open(os.path.join(proc, "BUILD_REPORT.md"), encoding="utf-8").read()
+    assert "日线价格来源与回退" in rep and "hist_sina 3" in rep, rep[-2000:]
+
+
+def test_akbuild_no_price_fallback_keeps_eastmoney_single_source():
+    """--no-price-fallback：新浪分片在场也不用，没东财日线的票直接不进面板（而不是悄悄混源）。"""
+    import pickle
+    raw = write_fake_raw(fresh("raw_nopf"))
+    victim = T.CODES[0]
+    _to_sina_shard(raw, victim)          # 这只票只剩新浪分片
+    proc = fresh("proc_nopf")
+    r = run_build(raw, proc, extra=["--no-price-fallback"])
+    assert r.returncode == 0, (r.stdout or "")[-1200:] + (r.stderr or "")[-1200:]
+    panel = pickle.load(open(os.path.join(proc, "panel.pkl"), "rb"))
+    assert victim not in panel["close"].columns, "关了回退就不许拿新浪分片装配"
+    assert set(panel["_meta"]["price_source"].values()) == {"hist_raw"}
+
+
+def test_akfetch_warns_when_only_is_swallowed_by_default_skip(monkeypatch):
+    """2026-12-16 实测：--only hist_sina 单用被默认 --skip 静默拦掉（0 类 0 片）。点名即警告。"""
+    m = _load_akfetch("skipclash")
+    msgs = []
+    monkeypatch.setattr(m, "log", msgs.append)
+    got = m.skip_clash_warning(SimpleNamespace(only=["hist_sina"],
+                                                    skip=["hist_qfq", "hist_sina", "mv_daily"]))
+    assert got == ["hist_sina"], got
+    assert any("hist_sina" in x for x in msgs), msgs
+    assert any("--skip" in x for x in msgs), msgs
+    msgs.clear()
+    assert m.skip_clash_warning(SimpleNamespace(only=["hist_raw"], skip=["hist_sina"])) == []
+    assert msgs == [], "没冲突就不许刷警告"
+    assert m.skip_clash_warning(SimpleNamespace(only=None, skip=None)) == []

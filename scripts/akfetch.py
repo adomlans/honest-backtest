@@ -151,6 +151,16 @@ def universe_warning(argv, keys):
         log("  剩下的宇宙只有 3632 只，少了沪市在市 2319 只）：这样的冒样只能验链路，不许进判据 3。")
 
 
+def skip_clash_warning(argv):
+    """--only 点名、同时又躺在 --skip 里的端点会被静默吞掉：必须响（2026-12-16 实测 --only hist_sina 0 类 0 片）。"""
+    clash = [k for k in (argv.only or []) if k in (argv.skip or [])]
+    if clash:
+        log("警告：%s 同时在 --only 和 --skip 里，本次会被静默跳过（0 类 0 片）" % "/".join(clash))
+        log("  2026-12-16 实测：--only hist_sina 单用被默认 --skip 拦掉。要打开就写全 --skip 并把它去掉："
+            "--skip hist_qfq allotment_sina mv_daily index_cons")
+    return clash
+
+
 def resolve_codes(ak, argv, failures, fail_by_key):
     codes = []
     if argv.codes_file:
@@ -327,6 +337,7 @@ def main() -> int:
 
     keys = [e for e in AK.ENDPOINTS
             if (not argv.only or e["key"] in argv.only) and e["key"] not in (argv.skip or [])]
+    skip_clash_warning(argv)
     if "hist_qfq" in [e["key"] for e in keys]:
         log("注意：hist_qfq 只是反面教材存档，不参与装配；不需要就 --skip hist_qfq")
     pend = [e["key"] for e in keys if e.get("pending_probe")]

@@ -6,7 +6,7 @@
 
 流程（每一步都不许猜）：
   1. python scripts/kfalign_run.py --list     看清 zip 里到底有哪些表、表名长什么样
-  2. 把 --list 打出来的 "对齐" 段落粘进 data/raw/kf/_layout.json，逐条核对表名/列名/轴向
+  2. 把 --list 打出来的 "对齐" 段落粘进 config/kf_layout.json，逐条核对表名/列名/轴向
   3. python scripts/kfalign_run.py            跑对齐，产物 reports/kf_alignment.md，退出码即判定
 
 "对齐" 段落缺失时本脚本**拒绝运行**（退出码 2）而不是自动猜表名：
@@ -33,12 +33,12 @@ from w1 import kfalign as KA  # noqa: E402
 from w1 import report as RP  # noqa: E402
 
 RAW_KF = os.path.join(ROOT, "data", "raw", "kf")
-LAYOUT = os.path.join(RAW_KF, "_layout.json")
+LAYOUT = os.path.join(ROOT, KA.LAYOUT_REL)  # 单一事实源 w1.kfalign.LAYOUT_REL（config/kf_layout.json）
 REPORTS = os.path.join(ROOT, "reports")
 ALIGN_KEY = "对齐"
 OUT_REL = "kf_alignment.md"
 
-# --list 用的启发式：只负责"建议"，最终由人核对后写进 _layout.json
+# --list 用的启发式：只负责"建议"，最终由人核对后写进 kf_layout.json
 SUGGEST = [
     ("SMB", "25_Portfolios_ME_BE_5x5", "SMB", {"size_axis": 1},
      "5x5 表规模维两端各 1 组（官方 3F 是 2x3 口径，先跑，不齐再动 n_low/n_high）",
@@ -82,7 +82,7 @@ def find_table(tables: dict, spec: str, what: str):
     if len(hits) == 1:
         return tables[hits[0]]
     raise KF.KFDataError(
-        "%s 的表名 %r 在 zip 里%s（候选：%s）。跑 --list 看真实表名，改 _layout.json"
+        "%s 的表名 %r 在 zip 里%s（候选：%s）。跑 --list 看真实表名，改 kf_layout.json"
         % (what, spec, "找不到" if not hits else "匹配到 %d 个：%s" % (len(hits), hits),
            " / ".join(sorted(tables)))
     )
@@ -103,7 +103,7 @@ def pick_col(frame: pd.DataFrame, name: str, what: str) -> str:
 
 
 def spec_payload(tables: dict) -> str:
-    """生成可以直接粘进 _layout.json 的 对齐 段落（建议值，必须人工核对）。"""
+    """生成可以直接粘进 kf_layout.json 的 对齐 段落（建议值，必须人工核对）。"""
     rows = []
     for factor, port, builder, params, note, off_tbl, off_col in SUGGEST:
         rows.append({
@@ -114,7 +114,7 @@ def spec_payload(tables: dict) -> str:
 
 
 def apply_labels(tb, cfg: dict):
-    """_layout.json 里给了 列标签 就按人工声明重贴二维列名；没给就用解析器读到的列名。
+    """kf_layout.json 里给了 列标签 就按人工声明重贴二维列名；没给就用解析器读到的列名。
 
     5x5 合并文件的两种排布（价值组在外 / 规模组在外）从表头上分不清，
     排布猜错 = 因子含义完全错位但相关系数照样 0.9x，所以这里偏向让人写清楚。
@@ -191,7 +191,7 @@ def main() -> int:
     print("  共 %d 张表" % len(tables))
     if argv.list:
         print("")
-        print("可用表名（写进 _layout.json 的 组合表/官方表 时必须一模一样）：")
+        print("可用表名（写进 kf_layout.json 的 组合表/官方表 时必须一模一样）：")
         for k, tb in sorted(tables.items()):
             print("  %-46s %s 行 x %s 列 频率 %s" % (k, len(tb.frame), tb.frame.shape[1], tb.freq))
             print("      列（前 12）: " + " | ".join(map(str, list(tb.frame.columns)[:12])))
@@ -209,7 +209,7 @@ def main() -> int:
         print("拒绝运行：%s 里没有 \"%s\" 段落（或为空）。\n猜表名对齐是自欺欺人的最快方法，所以这里不许猜。\n"
               "跑：python scripts/kfalign_run.py --list  拿到建议段落，核对后粘进去。" % (argv.layout, ALIGN_KEY))
         return 2
-    print("[2/3] 按 _layout.json 的 %d 条对照构造自建序列" % len(specs))
+    print("[2/3] 按 kf_layout.json 的 %d 条对照构造自建序列" % len(specs))
     try:
         report, stab = run_alignments(tables, specs, argv.corr, argv.bp, argv.beta)
     except KF.KFDataError as exc:
@@ -224,7 +224,7 @@ def main() -> int:
     body = (
         "# 判据 1 · 自建因子 vs Ken French 官方序列对齐\n\n"
         "> 数据：Ken French Data Library（公开数据，口径见 DATA_SOURCES.md 第 1 组）。\n"
-        "> 复现：`python scripts/kfalign_run.py`（映射来自 data/raw/kf/_layout.json，人工确认过）。\n"
+        "> 复现：`python scripts/kfalign_run.py`（映射来自 config/kf_layout.json，人工确认过）。\n"
         "> 阈值：corr >= %.3f 且 |均值差| <= %.1fbp/期 且 |beta-1| <= %.3f。\n\n"
         % (argv.corr, argv.bp, argv.beta)
         + "## 1. 每条对照的构造口径（写死在这里，防止事后改口径）\n\n"

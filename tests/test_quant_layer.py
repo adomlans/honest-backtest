@@ -301,3 +301,24 @@ def test_alignment_report_passes_on_copy_and_fails_on_shift():
     assert str(short.iloc[0]["判定"]) == "FAIL"
     flip = KA.alignment_report(-official, official, label="signflip")
     assert str(flip.iloc[0]["判定"]) == "FAIL"
+
+
+def test_fama_macbeth_refuses_when_no_crosssection_reaches_min_n():
+    """没有任何一期横截面达到 min_n：必须报「共几期/最宽一期几只/门槛多少」的明确错误，
+    而不是含糊的「样本数不足：n=0 k=1」。
+
+    2026-12-16 现场：真实面板 33 只、bm 只覆盖 14 只 => FM 全部 132 期低于门槛。
+    门槛 min_n=50 不许为了让它跑起来而放宽 —— 这条测试钉死「做不成就说清楚」的行为。
+    """
+    idx = pd.date_range("2020-01-31", periods=6, freq="ME")
+    codes = ["%06d" % i for i in range(10)]
+    sig = pd.DataFrame(np.arange(60, dtype=float).reshape(6, 10), index=idx, columns=codes)
+    fwd = pd.DataFrame(np.arange(60, dtype=float).reshape(6, 10) / 100.0, index=idx, columns=codes)
+    with pytest.raises(ValueError) as ei:
+        MT.fama_macbeth({"mom": sig, "bm": sig}, fwd, lags=1, min_n=50)
+    msg = str(ei.value)
+    assert "一期都没做成" in msg
+    assert "共 6 期" in msg
+    assert "最宽的一期横截面只有 10 个标的" in msg
+    assert "min_n=50" in msg
+    assert "样本数不足" not in msg

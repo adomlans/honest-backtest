@@ -75,7 +75,7 @@ python run_all.py                          # 真实口径的表落在 reports/re
 #    下载 7 个 zip 放进 data/raw/kf/ 之后
 python run_all.py --register
 python scripts/kfalign_run.py --list      # 打印 zip 里的真实表名 + 一段可粘贴的对齐声明
-#    把打印出的 "对齐" 段落粘进 data/raw/kf/_layout.json，逐字符核对表名/列名/轴向（5x5 表要填 列标签）
+#    把打印出的 "对齐" 段落粘进 config/kf_layout.json，逐字符核对表名/列名/轴向（5x5 表要填 列标签）
 python scripts/kfalign_run.py            # 产物 reports/kf_alignment.md，退出码即判定
 python run_all.py                        # 判据 1 的状态由上一步的退出码决定
 ```

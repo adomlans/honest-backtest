@@ -139,9 +139,11 @@ def main() -> int:
     ap.add_argument("--alias", action="append", default=[], help="临时补列名 field=真实列名，可重复")
     ap.add_argument("--out", default=os.path.join(PROC, "panel.pkl"))
     ap.add_argument("--volume-source", default="hist_raw", choices=sorted(AK.VOLUME_UNIT),
-                    help="声明 hist 分片来自哪个端点：成交量单位东财=手、新浪=股（差 100 倍），这一行会写进 BUILD_REPORT.md")
+                    help="声明面板成交量的单位口径（东财=手、新浪=股，差 100 倍）：新浪回退的票按源归一到这个口径，写进 BUILD_REPORT.md")
     ap.add_argument("--no-div-fallback", dest="div_fallback", action="store_false", default=True,
                         help="不用新浪分红表兜底东财缺分片：用来单独看跨源回退对 TR 与幸存者差额的影响")
+    ap.add_argument("--no-price-fallback", dest="price_fallback", action="store_false", default=True,
+                        help="不用新浪日线顶东财 hist_raw 缺分片的票：只装配东财单源（默认：回退 + 逐票登记 price_source）")
     argv = ap.parse_args()
 
     for a in argv.alias:
@@ -169,14 +171,31 @@ def main() -> int:
     memb, miss, n_pad, n_b = build_membership()
     codes = list(memb["code"])
     hist_all = load_per("hist_raw", codes)
-    if not hist_all:
-        raise SystemExit("data/raw/ak/hist_raw 里没有分片：先 akfetch --only hist_raw")
+    hist_sina_all = load_per("hist_sina", codes) if argv.price_fallback else {}
+    if not hist_all and not hist_sina_all:
+        raise SystemExit("data/raw/ak 里 hist_raw 和 hist_sina 都没有分片：先 akfetch --only hist_raw"
+                         "（故意关新浪回退的话，检查是不是传了 --no-price-fallback）")
+    have_hist = set(hist_all) | set(hist_sina_all)
+    # 交集必须无条件做：不带 --limit 时 codes 会停留在全宇宙，「候选」行打印宇宙数、
+    # 分解（东财 + 新浪独有）对不上账 —— 路由结果碰巧一样，但日志不许说谎。
+    codes = sorted(set(codes) & have_hist)
     if argv.limit:
-        codes = sorted(set(codes) & set(hist_all))[: argv.limit]
-        memb = memb[memb["code"].isin(codes)].reset_index(drop=True)
-    log("候选 %d 只（hist_raw 有分片的 %d 只）" % (len(codes), len(hist_all)))
+        codes = codes[: argv.limit]
+    memb = memb[memb["code"].isin(codes)].reset_index(drop=True)
+    n_raw_have = sum(1 for c in codes if c in hist_all)
+    n_fb_only = sum(1 for c in codes if c not in hist_all and c in hist_sina_all)
+    log("候选 %d 只（东财 hist_raw %d + 新浪回退独有 %d）" % (len(codes), n_raw_have, n_fb_only))
 
-    hist = {c: hist_all[c] for c in codes if c in hist_all}
+    # 价格回退路由（一票一源）：东财有分片用东财，没有才拿新浪顶，不许中途换源。
+    # 路由只在这里做；成交量归一与登记在 build_panel 里完成（见 ak_io.SHARE_PER_LOT / price_source）。
+    hist, price_source = {}, {}
+    for c in codes:
+        if c in hist_all:
+            hist[c], price_source[c] = hist_all[c], "hist_raw"
+        elif c in hist_sina_all:
+            hist[c], price_source[c] = hist_sina_all[c], "hist_sina"
+    if n_fb_only:
+        log("价格回退：%d 只走新浪 hist_sina（无东财分片），成交量已按股→声明单位归一，_meta.price_source 逐票登记" % n_fb_only)
     div = load_per("dividend", codes)
     div_fb = load_per("dividend_sina", codes) if argv.div_fallback else {}
     if div_fb:
@@ -211,7 +230,8 @@ def main() -> int:
         industry_is_pit=argv.industry_pit, cash_scale=argv.cash_scale,
         bonus_scale=argv.bonus_scale,
         min_history_days=argv.min_history, require_delist=not argv.allow_snapshot,
-        code_padding=n_pad, b_share_dropped=n_b, volume_source=argv.volume_source)
+        code_padding=n_pad, b_share_dropped=n_b, volume_source=argv.volume_source,
+        price_source=price_source or None)
 
     # 装配完立刻做两条真数据自检：能不能跑、和厂商后复权对不对得上
     extra = []
@@ -237,8 +257,11 @@ def main() -> int:
             vend = pd.DataFrame(hs).reindex(panel["close"].index).ffill()
             vend = vend / vend.iloc[0]
             rep = PRICES.cross_check_returns(panel["tr"], vend)
+            n_unchecked = len(panel["close"].columns) - len(hs)
             extra.append({"装配事实": "自算TR vs 厂商后复权", "值": "见说明",
-                          "说明": "clean=%s %s" % (PRICES.is_clean(rep), rep.to_dict("records")[:2])})
+                          "说明": "clean=%s %s；未对账 %d 只（没有东财 hfq 分片，含新浪回退码："
+                                  "判据 2 的两路对账新浪顶不上，做不成就是红着）"
+                                  % (PRICES.is_clean(rep), rep.to_dict("records")[:2], n_unchecked)})
         except Exception as exc:
             extra.append({"装配事实": "自算TR vs 厂商后复权", "值": "否", "说明": str(exc)[:200]})
     facts = pd.concat([facts, pd.DataFrame(extra)], ignore_index=True)

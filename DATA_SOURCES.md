@@ -12,7 +12,7 @@
 下载页：`https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html`
 **判据 1 全程离线**：官方因子序列和分组合并文件在同一个 zip 里，不需要联网拉基准序列。
 执行链：`python scripts/kfalign_run.py --list`（打印 zip 里的真实表名 + 一段可粘贴的对齐声明）
-→ 把 `对齐` 段落粘进 `data/raw/kf/_layout.json` 并逐字符核对表名/列名/轴向
+→ 把 `对齐` 段落粘进 `config/kf_layout.json` 并逐字符核对表名/列名/轴向
 → `python scripts/kfalign_run.py`（产物 `reports/kf_alignment.md`，退出码即判定）。
 同一张表常常同时有 `.CSV` 与 `.TXT` 两个版本：解析器两种都读（逗号 / 两空格分列自动判别），
 并且要求两个版本的数值逐值一致（`tests/test_kf_layer.py` 有断言）——这是 zip 自带的交叉验证。
@@ -22,7 +22,7 @@
 
 | 数据 | 来源与接口参数 | 拉取时间 | 已知偏差 | 对应判据 | 列名实测 | 状态 |
 |---|---|---|---|---|---|---|
-| 3 因子 日度 (3_Factors_Daily.zip) | KF Data Library, Daily/Federal Funds 版, 2 因子与 3 因子都要 | | 只含普通股权（CRSP 200/300 码）；NYSE/AMEX/NASDAQ 全体，微盘 20% 被剔出组合构建；日度用 Fama/French 因子减当日 RF | 判据 1 因子对齐 | 解析器已支持 CSV/TXT；表名由 --list 打印后逐字符填 `_layout.json` 的 对齐 段落 | 未下载 |
+| 3 因子 日度 (3_Factors_Daily.zip) | KF Data Library, Daily/Federal Funds 版, 2 因子与 3 因子都要 | | 只含普通股权（CRSP 200/300 码）；NYSE/AMEX/NASDAQ 全体，微盘 20% 被剔出组合构建；日度用 Fama/French 因子减当日 RF | 判据 1 因子对齐 | 解析器已支持 CSV/TXT；表名由 --list 打印后逐字符填 `kf_layout.json` 的 对齐 段落 | 未下载 |
 | 3 因子 月度 (3_Factors_Monthly.zip) | 同上, Monthly 版 | | 月度 RF 用无风险利率月率；月末为自然月末（我们的日历是交易日末，对齐时要先按月末交易日取样） | 判据 1 | 同上 | 未下载 |
 | 5 因子 月度 (5_Factors_Monthly.zip) | 同上, 5 因子（RMRF, SMB, HML, RMW, CMA） | | HML 用 ME/BM 分组、BM 用 12 月年报（非公告日），与本项目"公告日生效"口径必然有差，差多少必须量化 | 判据 1 | 同上 | 未下载 |
 | 动量组合 10_Portfolios_Prior_12_2 (10_...) | 同上, Momentum portfolios, formations 12-2 | |  formation 期跳过 1 个月；A 股停牌/壳价值会系统性压低动量溢价，对不齐不等于代码错 | 判据 1 | 同上 | 未下载 |

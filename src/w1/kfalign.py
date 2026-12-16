@@ -9,6 +9,7 @@ README 硬判据 1 的执行者。这一步不是"跑个相关系数看看"，�
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 
 import numpy as np
@@ -18,6 +19,11 @@ from . import metrics as MT
 from .kf import KFDataError, KFTable
 
 SEP = " | "
+
+# 布局表单一事实源：2026-12-16 起从证据目录 data/raw/kf/ 搬到 config/kf_layout.json。
+# io_raw 的门只豁免登记表自己：派生配置落 raw 目录必报 UNREGISTERED，假报警会杀死门。
+# 正解是搬文件，不是给门开豁免（削弱门 = 禁止）。
+LAYOUT_REL = os.path.join("config", "kf_layout.json")
 
 
 def split_labels(columns) -> list[tuple]:

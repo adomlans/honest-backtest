@@ -136,6 +136,11 @@ VOLUME_UNIT = {
     "hist_raw": "手（1 手 = 100 股；东财 stock_zh_a_hist，2026-12-06 实测）",
     "hist_sina": "股（新浪 stock_zh_a_daily，2026-12-06 实测）",
 }
+# 成交量单位换算因子（每单位=多少股）：price_source 混两源时做成交量归一用（2026-12-16，KNOWN_BUGS U 节）。
+# 东财 hist_raw volume=手（1 手=100 股），新浪 hist_sina volume=股；
+# amount 两边都是元（逐行相等，见上面注释），不走这张表。
+SHARE_PER_LOT = {"hist_raw": 100.0, "hist_sina": 1.0}
+
 HIST_FIELDS = ("date", "close", "volume")
 HIST_OPTIONAL = ("open", "high", "low", "amount")
 FUND_COLS = ["code", "period_end", "avail_date", "book_value"]
@@ -632,7 +637,8 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
                 bonus_scale: float = 10.0,
                 min_history_days: int = 120, require_delist: bool = True,
                 code_padding: int | None = None, b_share_dropped: int | None = None,
-                 volume_source: str | None = None) -> tuple:
+                 volume_source: str | None = None,
+                 price_source: dict | None = None) -> tuple:
     """接口原样表 -> 面板。返回 (panel, facts)，facts 是要粘进 BUILD_REPORT.md 的装配事实。
 
     面板键与 w1.synth 完全一致，所以 pipeline/prefixcheck/tests 一行都不用改就能跑真实数据。
@@ -685,6 +691,62 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
          "两条日线路径差 100 倍（东财=手、新浪=股），已用样例逐行复算；现在下游只用 volume 判停牌"
          if unit else
          "akbuild 必须带 --volume-source hist_raw|hist_sina；没声明之前不许拿 volume 算换手率/容量/参与率")
+
+    # --- 2b. 价格来源登记 + 成交量归一（2026-12-16 价格回退补丁，见 KNOWN_BUGS U 节） ---
+    # 东财 hist_raw volume=手、新浪 hist_sina volume=股，差整整 100 倍（见上面 VOLUME_UNIT 注释）。
+    # 回退之后面板会混两源：不归一，adv（20 日均成交额）和任何拿 volume 算的口径
+    # 会在两组代码之间差 100 倍，而且没人报错。四条规矩：
+    #   1) 一票一源：路由在 akbuild —— 东财有分片用东财，没有才拿新浪顶，不许中途换源；
+    #   2) 单位归一：按 SHARE_PER_LOT 逐票换算到 volume_source 声明的口径（amount 两边都是元，不换）；
+    #   3) price_source 登记：写进 BUILD_REPORT 与面板 _meta，评审可逐票查；没登记的票当场拒；
+    #   4) 新浪顶不上判据 2 的两路对账：那要东财 raw+hfq 两条独立路径，对账做不成就是红着。
+    codes_sina, n_norm = [], 0
+    if price_source is not None:
+        price_source = {str(k): str(v) for k, v in price_source.items()}
+        bad = sorted(set(price_source.values()) - set(VOLUME_UNIT))
+        if bad:
+            raise SchemaError("price_source 只认 " + "/".join(sorted(VOLUME_UNIT))
+                              + "，收到 " + "/".join(bad) + "：来源不许猜")
+        src_set = sorted(set(price_source.values()))
+        if volume_source is None and len(src_set) > 1:
+            raise SchemaError("日线混了 %d 个来源（%s）却没声明 volume_source："
+                              "成交量单位不一致，先声明 --volume-source 再装配"
+                              % (len(src_set), "/".join(src_set)))
+        missing_ps = sorted(c for c in codes if c not in price_source)
+        if missing_ps:
+            raise SchemaError("装配出的代码有 %d 只没登记 price_source（样例 %s）："
+                              "未登记的来源 = 静默混源，成交量 100 倍口径差会直接进面板"
+                              % (len(missing_ps), "/".join(missing_ps[:5])))
+        declared = str(volume_source) if volume_source is not None else None
+        codes_sina = sorted(c for c in codes if price_source[c] == "hist_sina")
+        if vol is not None and declared is not None:
+            for c in codes:
+                fac = SHARE_PER_LOT[price_source[c]] / SHARE_PER_LOT[declared]
+                if fac != 1.0:
+                    vol[c] = vol[c] * fac
+                    n_norm += 1
+        src_count = {}
+        for c in codes:
+            src_count[price_source[c]] = src_count.get(price_source[c], 0) + 1
+        if codes_sina:
+            if declared is not None:
+                note = ("新浪只在东财没有分片的代码上顶上（一票一源，不许中途换源）。"
+                        "成交量已按源归一到声明单位（新浪=股 ÷100 → 手）：%d 只换算；"
+                        "amount 两边都是元、逐行相等，不换算。"
+                        "新浪顶不上判据 2 的两路对账（要东财 raw+hfq 两条独立路径）。" % n_norm)
+            else:
+                note = ("新浪只在东财没有分片的代码上顶上（一票一源，不许中途换源）。"
+                        "volume_source 未声明：没做归一，volume 列跨源差 100 倍，只许用来判停牌"
+                        "（volume<=0 与单位无关）；amount 两边都是元，不换算。")
+        else:
+            note = ("没用到新浪回退：全部来自 %s；判据 2 对账仍需东财 hist_raw+hist_hfq 两路"
+                    % "/".join(src_count))
+        fact("日线价格来源与回退",
+             " / ".join("%s %d" % (s, src_count[s]) for s in sorted(src_count)), note)
+    else:
+        fact("日线价格来源与回退", "未登记（调用方没传 price_source）",
+             "单源假设由调用方担保：混两源却不登记，成交量 100 倍口径差会静默进 adv/容量口径，"
+             "所以 akbuild 现在逐票传 price_source")
 
     # --- 3. 公司行为 -> TR 指数 ---
     cash = {c: pd.Series(0.0, index=cal) for c in codes}
@@ -914,6 +976,9 @@ def build_panel(hist: dict, *, membership: pd.DataFrame, div: dict | None = None
             "codes_div_sina_fallback": fb_used[:50], "n_div_fallback_rows": int(n_fb_rows),
             "codes_div_fallback_zero": fb_zero[:50], "codes_div_fallback_failed": fb_failed[:50],
             "n_div_rows_without_exdate": int(n_no_exdate),
+            "price_source": ({c: price_source[c] for c in codes} if price_source is not None else None),
+            "n_price_sina_fallback": len(codes_sina),
+            "codes_price_sina_fallback": codes_sina[:50],
             "qfq_disposition": q_note,
         },
     }

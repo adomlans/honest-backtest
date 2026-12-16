@@ -1,22 +1,22 @@
 {
-  "_built_at_utc": "2026-12-16T10:46:22+00:00",
+  "_built_at_utc": "2026-12-16T11:31:00+00:00",
   "_root": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data\\raw\\ak",
   "_self_excluded": "_registry.json",
   "files": {
     "_empties.json": {
       "bytes": 2,
-      "mtime_utc": "2026-12-16T10:46:22+00:00",
+      "mtime_utc": "2026-12-16T11:31:00+00:00",
       "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "_failures.json": {
-      "bytes": 3240,
-      "mtime_utc": "2026-12-16T10:46:22+00:00",
-      "sha256": "832728ec70b6b5af7c3f1f701dc1a5a32c0bf92242a6e2751576f851673f7b7b"
+      "bytes": 3643,
+      "mtime_utc": "2026-12-16T11:31:00+00:00",
+      "sha256": "e1ad19ff30f3779b25025c5afc76dfbde57c2c902d67e155326dc361a869a08e"
     },
     "_fetch_meta.json": {
-      "bytes": 571,
-      "mtime_utc": "2026-12-16T10:46:22+00:00",
-      "sha256": "17ae11533a40217c07ddc483824ca40ccbe86b6bcb27e42bf683893d012608b1"
+      "bytes": 569,
+      "mtime_utc": "2026-12-16T11:31:00+00:00",
+      "sha256": "bf57c89c603e7526253e1e5dc84c971e61862a172afbcae2b36725188315a45a"
     },
     "_preflight.json": {
       "bytes": 6276,
@@ -512,6 +512,96 @@
       "bytes": 123577,
       "mtime_utc": "2026-12-07T11:16:24+00:00",
       "sha256": "1ca4448cf026b5b946fd0c72cc20541b542c70ee8e3df9d0ed4b5c987497b8ca"
+    },
+    "hist_sina/000017.parquet": {
+      "bytes": 112763,
+      "mtime_utc": "2026-12-16T11:24:31+00:00",
+      "sha256": "f5377bf328e0e2618a3c2e9072a13906b93501ea955291f7974593d6613cc62c"
+    },
+    "hist_sina/000019.parquet": {
+      "bytes": 107973,
+      "mtime_utc": "2026-12-16T11:24:48+00:00",
+      "sha256": "eadd6aae274336b82335105149edbfa72bcfff216e57a5d8c37cad95253c7b1d"
+    },
+    "hist_sina/000020.parquet": {
+      "bytes": 112155,
+      "mtime_utc": "2026-12-16T11:25:04+00:00",
+      "sha256": "ba5d0a033c3ad5e732f58ace1b7273837cd55fe319da150abc61b0b01d4dc094"
+    },
+    "hist_sina/000021.parquet": {
+      "bytes": 123170,
+      "mtime_utc": "2026-12-16T11:25:17+00:00",
+      "sha256": "b65ae0f846d01cf3c122f132326739dc7f86110a7b1409bbd6ecf40bdda54f8b"
+    },
+    "hist_sina/000025.parquet": {
+      "bytes": 127529,
+      "mtime_utc": "2026-12-16T11:26:28+00:00",
+      "sha256": "52cbdccafdeb1a4291ec8273f3cc22256ed69a457704bfbfd00c5a20b9476a5c"
+    },
+    "hist_sina/000026.parquet": {
+      "bytes": 114236,
+      "mtime_utc": "2026-12-16T11:26:41+00:00",
+      "sha256": "2ea0758f35122b9e91f7f71845bbe470547cbad08e64d0e8c30ad6b21ff736e3"
+    },
+    "hist_sina/000027.parquet": {
+      "bytes": 109170,
+      "mtime_utc": "2026-12-16T11:26:56+00:00",
+      "sha256": "51f593afc0a56c66bcf40f7a26dd446a8322a083bd4f950f4c6c19dcadbcd5d1"
+    },
+    "hist_sina/000028.parquet": {
+      "bytes": 127291,
+      "mtime_utc": "2026-12-16T11:27:05+00:00",
+      "sha256": "d83fc02aba20a203828143b67f29215ff2b03524a922eff3e12389bedce1ddf5"
+    },
+    "hist_sina/000029.parquet": {
+      "bytes": 77732,
+      "mtime_utc": "2026-12-16T11:27:17+00:00",
+      "sha256": "6b7fb3de7ba1497376de32fe41016b8f558238e6ba60d40a0a800673c754b4fe"
+    },
+    "hist_sina/000030.parquet": {
+      "bytes": 109343,
+      "mtime_utc": "2026-12-16T11:27:34+00:00",
+      "sha256": "5274b4dc5911176e2de36b02dc52e5fca6d0ddce50aaabb5ef86b924a035a75d"
+    },
+    "hist_sina/000031.parquet": {
+      "bytes": 106527,
+      "mtime_utc": "2026-12-16T11:27:46+00:00",
+      "sha256": "1a5da9c89c42c09273bc1330bd882a358df4b9261090e403729ea10615b016ae"
+    },
+    "hist_sina/000032.parquet": {
+      "bytes": 119282,
+      "mtime_utc": "2026-12-16T11:28:04+00:00",
+      "sha256": "80117f1703ce7958a7a84a151e8d0396ac894975dd630ff29039eb9c2017bd5c"
+    },
+    "hist_sina/000034.parquet": {
+      "bytes": 112198,
+      "mtime_utc": "2026-12-16T11:28:41+00:00",
+      "sha256": "c2f13be63ea3662d179bcd62231cc65bb199e1dbd5bd5a53213911da888ff646"
+    },
+    "hist_sina/000035.parquet": {
+      "bytes": 97614,
+      "mtime_utc": "2026-12-16T11:28:55+00:00",
+      "sha256": "c969664c9d591ed7d648f9d578d2476c8202695af59176b9501d3f04e96c319c"
+    },
+    "hist_sina/000036.parquet": {
+      "bytes": 109985,
+      "mtime_utc": "2026-12-16T11:29:09+00:00",
+      "sha256": "9df8831683da899d6af4ccedc3b9cc0666c75be0c98eafb4b8f6885accd021e8"
+    },
+    "hist_sina/000037.parquet": {
+      "bytes": 108967,
+      "mtime_utc": "2026-12-16T11:29:20+00:00",
+      "sha256": "bfdc99d37047288a383a49121bf9d93763007672dd0ee1184d0ae34fd2505919"
+    },
+    "hist_sina/000039.parquet": {
+      "bytes": 121146,
+      "mtime_utc": "2026-12-16T11:30:03+00:00",
+      "sha256": "edc1321455868224ce0102357a4f52c459847bc55de2b1b0eee21341865b738a"
+    },
+    "hist_sina/000042.parquet": {
+      "bytes": 113395,
+      "mtime_utc": "2026-12-16T11:30:46+00:00",
+      "sha256": "22a8baf4e055df0e22952105f4f7ea07243998d7c8940832870bc4e243f6ab0b"
     },
     "hist_sina/600000.parquet": {
       "bytes": 115331,

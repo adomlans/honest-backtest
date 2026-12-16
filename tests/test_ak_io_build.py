@@ -526,3 +526,78 @@ def test_build_report_separates_fallback_rows_from_dropped_rows():
     assert "回退写入 2 条另计" in 说明, 说明
     assert "有 3 行因为没有除权日被丢弃" in 说明, 说明
     assert panel["_meta"]["n_div_rows_without_exdate"] == 3, panel["_meta"]
+
+
+# ---------------- 价格回退（2026-12-16）：一票一源登记 + 成交量 100 倍归一 ----------------
+# 东财 hist_raw volume=手、新浪 hist_sina volume=股（probe 逐行复算，见 test_probe_fixtures.py）。
+# akbuild 混两源之后，build_panel 必须：按声明口径归一 + 逐票登记 + 没登记就拒绝。
+PRICE_VICTIM = CODES[DAY["delist"]]     # 数据只到第 220 根、带退市日期：单票面板也能过 require_delist 门
+
+
+def fake_raw_sina(code):
+    """新浪 hist_sina 的原样形状：英文列名、volume=股（=东财手 x 100）、amount=元（与东财逐行相等）。"""
+    raw = fake_raw()[code]
+    return pd.DataFrame({
+        "date": raw["日期"], "open": raw["开盘"], "high": raw["最高"],
+        "low": raw["最低"], "close": raw["收盘"],
+        "volume": pd.to_numeric(raw["成交量"]) * 100,
+        "amount": raw["成交金额"],
+    })
+
+
+def test_sina_price_fallback_is_registered_and_volume_normalized_to_lots():
+    """新浪顶上的票：来源进 _meta/facts，volume 股→手 ÷100，amount（元）不许动。"""
+    hist = {PRICE_VICTIM: fake_raw_sina(PRICE_VICTIM)}
+    lots = pd.to_numeric(fake_raw()[PRICE_VICTIM]["成交量"]).to_numpy()
+    panel, facts, _ = build(hist=hist, price_source={PRICE_VICTIM: "hist_sina"},
+                            volume_source="hist_raw")
+    f = facts.set_index("装配事实")
+    assert "hist_sina 1" in str(f.loc["日线价格来源与回退", "值"]), f.loc["日线价格来源与回退", "值"]
+    got = panel["volume"][PRICE_VICTIM].dropna().to_numpy()
+    assert len(got) == len(lots) and np.allclose(got, lots, rtol=1e-9), "新浪 volume=股，÷100 后应与东财手一致"
+    amt = panel["amount"][PRICE_VICTIM].dropna().to_numpy()
+    want_amt = np.round(pd.to_numeric(fake_raw()[PRICE_VICTIM]["成交金额"]).to_numpy(), 2)
+    assert len(amt) == len(want_amt) and np.allclose(amt, want_amt, rtol=1e-9), "amount 两边都是元，不归一"
+    assert panel["_meta"]["price_source"][PRICE_VICTIM] == "hist_sina"
+    assert panel["_meta"]["n_price_sina_fallback"] == 1
+    assert panel["_meta"]["codes_price_sina_fallback"] == [PRICE_VICTIM]
+
+
+def test_eastmoney_lots_become_shares_when_sina_is_the_declared_unit():
+    """归一是双向的：声明口径是 hist_sina（股）时，东财的手要 ×100。"""
+    hist = {PRICE_VICTIM: fake_raw()[PRICE_VICTIM]}
+    lots = pd.to_numeric(fake_raw()[PRICE_VICTIM]["成交量"]).to_numpy()
+    panel, facts, _ = build(hist=hist, price_source={PRICE_VICTIM: "hist_raw"},
+                            volume_source="hist_sina")
+    got = panel["volume"][PRICE_VICTIM].dropna().to_numpy()
+    assert len(got) == len(lots) and np.allclose(got, lots * 100, rtol=1e-9)
+    assert panel["_meta"]["codes_price_sina_fallback"] == []
+
+
+def test_mixed_price_sources_without_declared_volume_source_are_refused():
+    """混两源又不声明单位：拒绝。100 倍口径差不许静默进面板。"""
+    hist = {PRICE_VICTIM: fake_raw_sina(PRICE_VICTIM)}
+    with pytest.raises(AK.SchemaError) as ei:
+        build(hist=hist, price_source={PRICE_VICTIM: "hist_sina", CODES[0]: "hist_raw"},
+              volume_source=None)
+    assert "volume_source" in str(ei.value), str(ei.value)
+
+
+def test_unregistered_price_source_code_is_refused():
+    """装配出的代码没登记来源：拒绝，不许按「默认东财」猜。"""
+    hist = {PRICE_VICTIM: fake_raw_sina(PRICE_VICTIM)}
+    with pytest.raises(AK.SchemaError) as ei:
+        build(hist=hist, price_source={}, volume_source="hist_raw")
+    assert "price_source" in str(ei.value), str(ei.value)
+
+
+def test_single_source_without_registration_keeps_the_old_behavior():
+    """没传 price_source（老调用方）：不归一、不报错，但事实行必须写明「未登记」。"""
+    hist = {PRICE_VICTIM: fake_raw()[PRICE_VICTIM]}
+    lots = pd.to_numeric(fake_raw()[PRICE_VICTIM]["成交量"]).to_numpy()
+    panel, facts, _ = build(hist=hist, volume_source="hist_raw")
+    got = panel["volume"][PRICE_VICTIM].dropna().to_numpy()
+    assert np.allclose(got, lots, rtol=1e-9), "单源没登记时不许擅自换算"
+    f = facts.set_index("装配事实")
+    assert "未登记" in str(f.loc["日线价格来源与回退", "值"])
+    assert panel["_meta"]["price_source"] is None

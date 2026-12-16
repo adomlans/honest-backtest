@@ -225,3 +225,86 @@ def test_runlog_is_written_by_run_all_itself(local_tmp, monkeypatch):
     txt = open(os.path.join(local_tmp, "RUNLOG.md"), encoding="utf-8").read()
     assert "用时 42.7 秒" in txt and "退出码 0" in txt and "禁止手改" in txt
     assert "结论：代码/测试侧达成 6/7" in txt
+
+
+def test_stage_kf_writes_layout_template_and_returns_todo(local_tmp, monkeypatch):
+    """回归：stage_kf 曾把 KF.write_layout_template 当存在 —— 该函数其实在 kfalign（KA）。
+
+    zip 落地前 KF 阶段一直 SKIP，误引用没机会炸；run_all 一跑到这行就 AttributeError。
+    钉死行为：zip 在、无 _layout.json => 生成骨架并返回 TODO、拒绝猜对齐；
+    骨架键 = zip 内 member 全名（与 read_kf_zip 查表键同源），dim1_is 留空等人确认。
+    """
+    import json
+    import zipfile
+
+    raw = os.path.join(local_tmp, "raw_kf")
+    os.makedirs(raw, exist_ok=True)
+    rows = ["Table: fake factors", "Missing Data: -99.99", "Date,Mkt-RF,SMB,HML"]
+    for i in range(6):
+        rows.append("2018%02d,0.01,0.02,0.03" % (i + 1))
+    with zipfile.ZipFile(os.path.join(raw, "FAKE.zip"), "w") as z:
+        z.writestr("FAKE/FAKE_FactorsMonthly.CSV", "\n".join(rows))
+    monkeypatch.setattr(RA, "RAW_KF", raw)
+    layout = os.path.join(local_tmp, "layout", "_layout.json")
+    monkeypatch.setattr(RA, "LAYOUT", layout)
+
+    assert RA.stage_kf() == RA.TODO
+    payload = json.load(open(layout, encoding="utf-8"))
+    assert list(payload) == ["FAKE/FAKE_FactorsMonthly.CSV"]
+    assert payload["FAKE/FAKE_FactorsMonthly.CSV"]["dim1_is"] == ""
+
+
+def test_st_perf_fm_failure_writes_page_and_returns_false(real_env, monkeypatch):
+    """FM 算不出来时：06 页照常写出（含披露列），但 st_perf 返回 False ⇒ 判据 6 真实侧保持红。
+
+    2026-12-16 现场：真实面板 33 只、bm 只覆盖 14 只有 balance_sheet 的票 => chars["bm"]
+    被 min_n=20 门整行置零，FM 每期都低于 min_n=50。以前直接抛含糊 ValueError、整页消失，
+    real_repro 的红因变成「缺页」而不是「FM 做不成」。现在：页在、列里说清原因、红因正确。
+    """
+    panel, why = RA._real_panel()
+    assert panel is not None, why
+    bt = RA.PL.run_backtest(panel)
+
+    def boom(*a, **k):
+        raise ValueError("Fama-MacBeth 一期都没做成：共 132 期，最宽的一期横截面只有 14 个标的"
+                         "（门槛 min_n=50）。门槛不放宽——扩宇宙或补特征覆盖是唯一出路。")
+
+    monkeypatch.setattr(RA.MT, "fama_macbeth", boom)
+    w = RA.MODE_REAL.writer()
+    ok = RA.st_perf(w, panel, bt, RA.MODE_REAL)
+    assert not ok, "FM 算不出来时 st_perf 必须返回 False"
+    assert [x for x in RA._STATUS if x[0] == "real_selftest_perf"][-1][1] == "FAIL"
+    page = os.path.join(real_env["reports"], "real", "06_perf_ic.md")
+    assert os.path.exists(page), "FM 失败不能让整页消失"
+    txt = _read(page)
+    assert "本期算不出来" in txt and "min_n=50" in txt
+    assert "门槛不放宽" in txt
+    assert "真实面板" in txt and RP.SYNTH_MARK not in txt
+
+
+def test_layout_lives_outside_raw_evidence_dir():
+    """2026-12-16：旧版把骨架生成在 data/raw/kf/_layout.json —— io_raw 的门只豁免登记表自己，
+    派生配置落证据目录必报 UNREGISTERED，阶段 1 假报警会杀死门。
+    钉死新位置与单一事实源：KA.LAYOUT_REL => config/kf_layout.json，且不得落在 RAW_KF 下。"""
+    import os
+    assert RA.KA.LAYOUT_REL == os.path.join("config", "kf_layout.json")
+    assert RA.LAYOUT == os.path.join(RA.ROOT, "config", "kf_layout.json")
+    assert not RA.LAYOUT.startswith(RA.RAW_KF)
+
+
+def test_fm_disclosure_two_layers_quantified():
+    """旧披露只报加工后 bm 的重叠（=0）又说「N 只拉过 balance_sheet」，读者会当数据 bug。
+    钉死两层量化：bm_raw 层的数字、min_names 门槛、「整列被清零」字样一个都不许少。"""
+    import numpy as np
+    import pandas as pd
+    idx = pd.to_datetime(["2020-01-31", "2020-02-29"])
+    cols = ["a", "b", "c"]
+    sig = pd.DataFrame([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], index=idx, columns=cols)
+    bm_raw = pd.DataFrame([[1.0, 2.0, np.nan], [1.1, 2.1, np.nan]], index=idx, columns=cols)
+    bm = pd.DataFrame(np.nan, index=idx, columns=cols)
+    panel = {"close": pd.DataFrame(np.ones((2, 3)), index=idx, columns=cols),
+             "fundamentals": pd.DataFrame({"code": ["a"]})}
+    txt = RA._fm_disclosure(panel, sig, bm, bm_raw, 20,
+                            "Fama-MacBeth 一期都没做成（门槛 min_n=50）")
+    assert "本期算不出来" in txt and "bm_raw" in txt and "整列被清零" in txt
+    assert "min_names=20" in txt and "最多 2 只" in txt and "门槛不放宽" in txt

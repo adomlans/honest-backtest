@@ -164,7 +164,7 @@ def parse_kf_text(text: str, name: str = "kf") -> KFTable:
                     carry[k] = f
                 parts.append(f if f else carry[k])
             cols.append(" | ".join([p for p in parts if p]))
-        notes.append("两行表头：列名 = 维度1 | 维度2（请在 _layout.json 里确认哪一维是什么）")
+        notes.append("两行表头：列名 = 维度1 | 维度2（请在 kf_layout.json 里确认哪一维是什么）")
     elif len(label_rows) == 1:
         cols = list(label_rows[0])
         notes.append("单行表头：列名直接取表头；两维合并名（如 '1 - 20 Value 0 - 20'）需要人工拆维")
@@ -209,7 +209,7 @@ def relabel_two_dims(table: KFTable, dim1: list, dim2: list, major: str = "dim1"
         cols = ["%s | %s" % (dim1[i % n1], dim2[i // n1]) for i in range(ncols)]
     fr = table.frame.copy()
     fr.columns = cols
-    notes = list(table.notes) + ["列名按 _layout.json 的显式声明重贴：major=%s, dim1=%s, dim2=%s"
+    notes = list(table.notes) + ["列名按 kf_layout.json 的显式声明重贴：major=%s, dim1=%s, dim2=%s"
                                  % (major, dim1, dim2)]
     return dataclasses.replace(table, frame=fr, notes=notes)
 
