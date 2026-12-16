@@ -1,22 +1,22 @@
 {
-  "_built_at_utc": "2026-12-09T11:20:41+00:00",
+  "_built_at_utc": "2026-12-09T12:27:16+00:00",
   "_root": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data\\raw\\ak",
   "_self_excluded": "_registry.json",
   "files": {
     "_empties.json": {
       "bytes": 2,
-      "mtime_utc": "2026-12-09T11:20:41+00:00",
+      "mtime_utc": "2026-12-09T12:27:16+00:00",
       "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     },
     "_failures.json": {
-      "bytes": 3745,
-      "mtime_utc": "2026-12-09T11:20:41+00:00",
-      "sha256": "72273fe01543c22ce4884c61059e8914c72512535ce8b9264f701b2995b1d862"
+      "bytes": 3495,
+      "mtime_utc": "2026-12-09T12:27:16+00:00",
+      "sha256": "dc8063d477291d96a2ff08f5530d090da4e824c54c67e4c5bae8cba917273553"
     },
     "_fetch_meta.json": {
-      "bytes": 626,
-      "mtime_utc": "2026-12-09T11:20:41+00:00",
-      "sha256": "3cb9e5a6d5a51a17056eb788fd433e66be79a5c9694e0a2bc88b7d52e702342a"
+      "bytes": 572,
+      "mtime_utc": "2026-12-09T12:27:16+00:00",
+      "sha256": "e80ad91efbcb6b705a3334c2a2ea2cd342be97379f978cc1dede270c2a2c1538"
     },
     "_preflight.json": {
       "bytes": 6276,
