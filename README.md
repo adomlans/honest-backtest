@@ -64,8 +64,8 @@ python scripts/akprobe.py --sleep 12 --retries 6   # 慢节奏重测（2s/4s 节
 # 3) 拉数据（断点续跑，已存在的分片自动跳过；先看计划再动手）
 python scripts/akfetch.py --dry-run                                    # 要发多少次请求、要多久
 python scripts/akfetch.py --start 20150101 --end 20251231 --limit 30   # 先冒样打通链路（limit 不是抽样）
-python scripts/akfetch.py --start 20150101 --end 20251231              # 全宇宙（约 7 小时）
-python scripts/akfetch.py --start 20150101 --end 20251231 --sample 800 # 随机抽样（约 1.2 小时，见 KNOWN_BUGS F）
+python scripts/akfetch.py --start 20150101 --end 20251231              # 全宇宙（约 22-24 小时，sleep 2.0 下限估算）
+python scripts/akfetch.py --start 20150101 --end 20251231 --sample 800 # 随机抽样（约 3.5 小时，下限；旧 0.6s 节奏的 1.2h 口径已作废，见 KNOWN_BUGS F/X）
 
 # 4) 装配面板 + 真实数据自检（诚实流水线能否跑通 / 自算 TR vs 厂商后复权的差额）
 python scripts/akbuild.py --start 20150101 --end 20251231

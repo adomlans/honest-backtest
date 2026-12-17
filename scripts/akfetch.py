@@ -72,6 +72,30 @@ SOFT_KIND = "软拒答(响应无载荷)"
 UNKNOWN_KIND = "其它(可能接口改版)"
 NET_KIND = "网络拒绝"
 
+# 退市码走东财 F10（分红 / 资产负债表）结构性返回空载荷：这是已知 miss，不是端点死，
+# 不许计入熔断连续失败计数（KNOWN_BUGS P / X 节）。新浪分红路径对退市股有记录，不在豁免内。
+F10_DELIST_MISS_KEYS = ("dividend", "balance_sheet")
+
+
+def load_delisted_codes() -> set:
+    """退市清单分片里的已摘牌代码集；清单缺失返回空集（不拦拉取，只是不做已知 miss 豁免）。"""
+    out = set()
+    for k in ("delist_sh", "delist_sz"):
+        p = shard_path(k)
+        if not os.path.exists(p):
+            continue
+        try:
+            df = AK.read_any(p)
+            out |= {AK.norm_code(x) for x in AK.pick(df, ["code"], k)["code"]}
+        except Exception:
+            continue
+    return out
+
+
+def is_delist_miss(key: str, code: str, delisted: set) -> bool:
+    """退市码 + 东财 F10 端点 = 已知结构性空载荷：记已知 miss，不触发熔断、不重试。"""
+    return code in delisted and key in F10_DELIST_MISS_KEYS
+
 
 def classify(exc):
     """把异常分成三类，因为「怎么办」不一样：网络拒绝=换时段/降并发；软拒答=同一条请求被空返回，
@@ -382,6 +406,8 @@ def main() -> int:
     t_start = time.time()
     written = skipped = 0
     empties = []                                    # 接口通了但零行：续跑会被当已拉过
+    known_miss = []                                 # 退市码 F10 已知空载荷：不进失败登记簿、不进熔断
+    known_miss_by_key = {}
     fail_logged = {}
     fail_by_kind = {}         # 网络拒绝 / 软拒答 / 其它：处置完全不同，不许混成一个总数
     fail_by_key = {}          # 端点 -> 本次失败次数（收尾按端点摊开，别只报一个总数）
@@ -474,6 +500,7 @@ def main() -> int:
 
     # 3) 逐只
     codes = apply_sample(resolve_codes(ak, argv, failures, fail_by_key), argv, log)
+    delisted = load_delisted_codes()
     universe_warning(argv, keys)
     per_keys = [e for e in keys if e["scope"] == "per_code"]
     n = len(codes) * max(len(per_keys), 1)
@@ -489,6 +516,12 @@ def main() -> int:
             p = shard_path(key, code)
             if os.path.exists(p) and not argv.overwrite:
                 skipped += 1
+                continue
+            if is_delist_miss(key, code, delisted):
+                # 退市码 F10 空载荷是已知结构性 miss：不发请求、不记失败、不动熔断计数
+                known_miss.append({"key": key, "code": str(code),
+                                   "reason": "退市码：东财 F10 结构性空载荷（KNOWN_BUGS P/X 节）"})
+                known_miss_by_key[key] = known_miss_by_key.get(key, 0) + 1
                 continue
             try:
                 df = call(e, code)
@@ -513,11 +546,15 @@ def main() -> int:
         json.dump(failures, f, ensure_ascii=False, indent=2)
     with open(EMPTY_PATH, "w", encoding="utf-8") as f:
         json.dump(empties, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(OUT, "_known_miss.json"), "w", encoding="utf-8") as f:
+        json.dump(known_miss, f, ensure_ascii=False, indent=2)
     meta = {"start": argv.start, "end": argv.end, "keys": [e["key"] for e in keys],
             "n_codes": len(codes), "written": written, "already_there": skipped,
             "failures_this_run": len(failures) - n_carryover,
             "failures_carryover": n_carryover, "empty_shards": len(empties),
+            "known_miss": len(known_miss),
             "failures_by_key": dict(sorted(fail_by_key.items())),
+            "known_miss_by_key": dict(sorted(known_miss_by_key.items())),
             "failures_by_kind": dict(sorted(fail_by_kind.items())),
             "circuit_broken": sorted(dead), "soft_retries": argv.soft_retries,
             "akshare": getattr(ak, "__version__", "?"),
@@ -532,6 +569,9 @@ def main() -> int:
     log("空分片 %d 个（接口通了但零行）：data/raw/ak/_empties.json"
         % len(empties))
     log("  空分片也算已拉过、续跑会跳过：换窗口/换端点要 --overwrite 或先删对应分片")
+    if known_miss:
+        log("已知 miss %d 个（退市码东财 F10 结构性空载荷，不计失败/不熔断）：data/raw/ak/_known_miss.json；%s"
+            % (len(known_miss), ", ".join("%s=%d" % kv for kv in sorted(known_miss_by_key.items()))))
     log("登记表已更新：data/raw/ak/_registry.json")
     log("下一步：python scripts/akbuild.py --start %s --end %s" % (argv.start, argv.end))
     if len(failures) > n_carryover:

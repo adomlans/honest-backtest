@@ -455,3 +455,38 @@ def test_akfetch_warns_when_only_is_swallowed_by_default_skip(monkeypatch):
     assert m.skip_clash_warning(SimpleNamespace(only=["hist_raw"], skip=["hist_sina"])) == []
     assert msgs == [], "没冲突就不许刷警告"
     assert m.skip_clash_warning(SimpleNamespace(only=None, skip=None)) == []
+
+
+def test_delist_miss_only_exempts_eastmoney_f10_for_delisted_codes():
+    """退市码 F10 空载荷 = 已知 miss：豁免只覆盖东财分红/资产负债表两个端点。
+
+    退市股的 hist_raw 与新浪分红不在豁免内（新浪有记录，价格仍要拉）；在市码的 F10 也不许豁免，
+    否则风控/口径问题会被误当成已知结构性空载荷，熔断永远不触发。
+    """
+    m = _load_akfetch("delistmiss")
+    assert set(m.F10_DELIST_MISS_KEYS) == {"dividend", "balance_sheet"}
+    delisted = {"000611", "000621"}
+    assert m.is_delist_miss("dividend", "000611", delisted)
+    assert m.is_delist_miss("balance_sheet", "000621", delisted)
+    # 退市股的价格 / 新浪分红不豁免
+    assert not m.is_delist_miss("hist_raw", "000611", delisted)
+    assert not m.is_delist_miss("hist_sina", "000611", delisted)
+    assert not m.is_delist_miss("dividend_sina", "000611", delisted)
+    # 在市码的东财 F10 不豁免，照常进熔断计数
+    assert not m.is_delist_miss("dividend", "000001", delisted)
+    assert not m.is_delist_miss("balance_sheet", "000001", delisted)
+
+
+def test_load_delisted_codes_reads_delist_shards(monkeypatch):
+    """已知 miss 豁免集来自退市清单分片；清单缺了返回空集，不拦拉取。"""
+    m = _load_akfetch("delistload")
+    d = fresh("raw_delistload")
+    monkeypatch.setattr(m, "OUT", d)
+    AK.write_any(pd.DataFrame({"股票代码": ["000611", "000621"],
+                                "股票简称": ["退市甲", "退市乙"],
+                                "退市日期": ["2020-01-06", "2021-06-30"]}),
+                  os.path.join(d, "delist_sz" + AK.SHARD_EXT), True)
+    got = m.load_delisted_codes()
+    assert got == {"000611", "000621"}, got
+    shutil.rmtree(d, ignore_errors=True)
+    assert m.load_delisted_codes() == set(), "清单缺失必须返回空集，不许炸"

@@ -515,8 +515,10 @@
 ## X. 2026-12-17：B 路 800 抽样扩宇宙（进行中）——东财侧端点早段熔断，价格/财务覆盖未达标，冷却后断点续跑
 
 - **抽样口径（RUNBOOK 第 4 步 B 路 `--sample 800`）**：种子 `w1-universe-v1`，全宇宙 5951，全宇宙 sha256 前 12 `63319be1415e`，抽中名单、种子与全宇宙哈希落 `data/raw/ak/_universe_sample.json`（可审计，不许手改）。`--limit` 截断是有偏样本（C 路，禁止），`--sample` 才是随机抽样。
-- **本次落盘（停跑时计数；parquet 被 gitignore，证据以 `_registry.json` 为准）**：`balance_sheet` 14→37、`dividend` 14→37、`dividend_sina` 40→159；价格端点未增：`hist_raw` 17、`hist_hfq` 8、`hist_sina` 20（本轮 `hist_sina` 保持在默认 skip，现有 20 片复用）。
+- **本次落盘（停跑时计数；parquet 被 gitignore，证据以 `_registry.json` 为准）**：`balance_sheet` 14→37、`dividend` 14→37、`dividend_sina` 40→165；价格端点未增：`hist_raw` 17、`hist_hfq` 8、`hist_sina` 20（本轮 `hist_sina` 保持在默认 skip，现有 20 片复用）。
+- **孤儿财务分片（判据 6 的直接卡点）**：FM 池 = `balance_sheet` 码 ∩ 价格码（`hist_raw` 17 ∪ `hist_sina` 20，重叠 1）。实测 **37 只 bs 里只有 15 只同时有价格**；本轮 +23 个 bs 分片，FM 池只从 14 涨到 **15**，其余 22 个 bs 是**有财务、没价格的孤儿**（000045/000070/000100/…/000663）。15 < `min_names=20` < `min_n=50`，横截面物理上够不着，现在重装也几乎不变。**续跑若价格不跟 bs 同码下来，只会再堆一批孤儿 bs**，FM 池停在 15，判据 6 照样红。
 - **熔断事实（两条独立路径，勿混为一谈）**：① `hist_raw`/`hist_hfq` 前 3 只连续 `RemoteDisconnected`（push2his 网络拒绝）即触发本次熔断，后续只不再打；② `dividend`/`balance_sheet` 被 3 只连续退市码软拒答触发熔断——`000611`/`000621`/`000693` 均在 `delist_sz`（东财 F10 对已摘牌代码结构性无载荷，见 P 节），熔断之后在市码的这两类是**被本进程跳过、不是被接口拒绝**。
 - **为什么中途停**：熔断后剩余约 680 只的东财格子全部空转，只剩 `dividend_sina` 一条开放路径在落片；继续挂机不补价格/财务覆盖，按 I 节纪律冷却、不加大重试抢救。进程已停，无残留 python；已落分片保留在盘上，断点续跑自动跳过。
 - **偏差方向 / 量级**：本轮新落的财务/分红分片尚未重新装配，面板仍是原 33 只；扩宇宙结论待续跑 + 重装 + `run_all` 之后再下。抽样按只数随机抽，微盘/尾部段被切掉的比例最大：800 只够端到端与量级判断，**不够**外推到"A 股"，也不够在小市值/微盘段做显著性检验。
-- **处置**：同一条命令断点续跑（已有分片跳过，不重拉）；push2his/emweb 冷却后换时段、`--sleep 12` 单点复测；熔断是本次进程内状态，重启进程即复位。门槛 `min_n=50` / `min_names=20` 一个不动；若冷却后 `balance_sheet` 仍大面积软拒答，判据 6 保持红，记为诚实终态，不许绕。
+- **续跑验收门（别认错）**：判据 6 只认 **价格分片 ∩ `balance_sheet` 的只数 ≥ 50**（`min_n=50` 口径；`min_names=20` 横截面另说）；`hist_raw` ≥ 宇宙 90% 是判据 2 两路对账的价格覆盖门，不是 FM 门——90% 达成不代表 FM 做得成，反之亦然。
+- **处置**：续跑必须让价格跟 bs 同码下来——路 A 先 `--sleep 12` 单点复测确认 push2his 通了再同命令续跑（每只在市码 `hist_raw` + `balance_sheet` 一起拿）；路 B 不等 push2his，把 `hist_sina` 从 `--skip` 写全去掉（`--skip hist_qfq allotment_sina mv_daily index_cons`），每只拿 `hist_sina` + `balance_sheet`，走 akbuild 的价格回退（现有 33 只面板正是 hist_raw 14 + hist_sina 19，已验证能走）；新浪对摘牌码已测 4/4 空（K 节），路 B 只覆盖在市股，一票一源不许破。退市码 F10 空载荷应记为已知 miss、不触发熔断计数（设计缺口；补丁在 `scripts/akfetch.py` 的 `is_delist_miss` / `_known_miss.json`，待审未提交）。门槛 `min_n=50` / `min_names=20` 一个不动；若冷却后价格仍不跟 bs 下来，判据 6 保持红，记为诚实终态，不许绕。
