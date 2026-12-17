@@ -697,6 +697,10 @@ def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> 
     perf2 = MT.perf_table(PR.tr_returns(panel["tr"]).where(panel["close"].notna()).mean(axis=1)
                           .rename("宇宙等权基准"), 252, label="宇宙等权（不做选择）")
     bm_m = chars["bm"].reindex(me)
+    bm_raw_m = chars["bm_raw"].reindex(me)
+    n_fund = int(panel["fundamentals"]["code"].nunique()) if len(panel["fundamentals"]) else 0
+    both_raw = int((sig.notna() & bm_raw_m.notna()).sum(axis=1).max())
+    both_after = int((sig.notna() & bm_m.notna()).sum(axis=1).max())
     fm, fm_err = None, ""
     try:
         fm = MT.fama_macbeth({"mom": sig, "bm": bm_m}, MT.fwd_return(tr_m, 1), lags=1)
@@ -725,6 +729,16 @@ def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> 
             + "反判据 5：本项目禁止只报最好的变体——变体数量与清单见 04/05 两页与 KNOWN_BUGS.md。\n"
         )),
     ]
+    if fm is not None:
+        import inspect
+        fm_min_n = inspect.signature(MT.fama_macbeth).parameters["min_n"].default
+        blocks.insert(4, ("Fama-MacBeth 横截面重叠（描述性计数）",
+                          "面板 %d 只；其中有 balance_sheet（有财务记录）的 %d 只。"
+                          "每期同时有 mom 与 bm_raw（缩尾/中性化之前）的标的最多 %d 只；"
+                          "每期同时有 mom 与 bm（加工之后）的标的最多 %d 只。"
+                          "门槛未因本次运行放宽：CharacterConfig.min_names=%d、fama_macbeth min_n=%d（均读自当前代码）。"
+                          "重叠计数只说明回归每期有足够横截面，不是有效性结论。"
+                          % (int(panel["close"].shape[1]), n_fund, both_raw, both_after, cfg.min_names, fm_min_n)))
     w.write_doc(m.path("06_perf_ic.md"),
                 m.either("绩效与 IC（合成）+ 反判据声明", "绩效与 IC（真实面板）+ 反判据声明"),
                 blocks, stamp=m.stamp)
@@ -734,10 +748,10 @@ def st_perf(w: RP.ReportWriter, panel: dict, bt: dict, m: Mode = MODE_SYNTH) -> 
     print(RP.md_table(perf))
     print(RP.md_table(ics))
     m.note("selftest_perf", PASS if ok else FAIL,
-           m.either("IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（植入强度已知，非市场结论）",
-                    "IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（真实面板，非有效性结论）")
+           m.either("IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（植入强度已知，非市场结论；FM 横截面 mom∩bm 最多 原始 %d 只 / 加工后 %d 只）",
+                    "IC 均值 %.4f / ICIR %.2f / 多空年化 %.2f%% / Sharpe %.2f（真实面板，非有效性结论；FM 横截面 mom∩bm 最多 原始 %d 只 / 加工后 %d 只）")
            % (ic_mean, float(ic0.mean() / ic0.std()) if float(ic0.std()) > 0 else float("nan"),
-              MT.annualized_return(ret, 252) * 100.0, MT.sharpe(ret, 252))
+              MT.annualized_return(ret, 252) * 100.0, MT.sharpe(ret, 252), both_raw, both_after)
            + ("" if fm_ok else "；Fama-MacBeth 算不出来：" + fm_err[:160]))
     return ok
 
@@ -941,8 +955,8 @@ def write_runlog(buf, secs: float, code: int) -> str:
     out = os.path.join(REPORTS, "RUNLOG.md")
     txt = ("# run_all.py 控制台原文（机器写入，禁止手改）\n\n"
            "> 生成时间：%s · python %s · %s · 命令行 `%s` · 退出码 %s · 用时 %.1f 秒\n"
-           "> README.md 与 reports/MEMO.md 里出现的每一个数字都必须能在本文件里搜到同一行；\n"
-           "> 对不上就是 README 错了，以本文件为准。\n\n"
+           "> README.md 与 reports/MEMO.md 里出现的每一个数字，都必须能追到本次运行的机器产物（本文件，或它点名的 BUILD_REPORT / reports 各页）；允许四舍五入与百分号改写，但方向与位数必须对得上机器原值；\n"
+           "> 逐字搜不到、也不是机器原值的舍入/改写 = 没有机器背书：按口径违规处理。对不上就是 README/MEMO 错了，以机器产物为准。\n\n"
            "```\n%s```\n"
            % (time.strftime("%Y-%m-%d %H:%M:%S"), sys.version.split()[0], platform.platform(),
               " ".join(sys.argv), code, secs, "".join(buf)))

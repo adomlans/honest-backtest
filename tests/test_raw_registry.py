@@ -99,16 +99,26 @@ def test_require_registered_raises_only_on_drift(local_tmp):
 
 
 def test_rolling_run_log_is_not_registered(local_tmp):
-    # _run_*.log 是会话过程记录（与 .gitignore 对齐），不是原始证据：登记后仍会被追加，
-    # 记哈希必然造出 CHANGED 假报警。登记表应整体跳过它，verify 也不报警。
+    # 会话控制台捕获（_run_ / _runall_ / _build_ 前缀 + .log，与 .gitignore 对齐）是过程记录，
+    # 不是原始证据：登记后仍会被追加，记哈希必然造出 CHANGED 假报警。登记表应整体跳过它们，verify 也不报警。
+    # 2026-12-17 教训：_build_b800.log / _runall_b800.log 落在旧 `_run_` 单前缀边界外，stage1 报出 2 条 UNREGISTERED。
+    # 边界写死在代码 + 测试里；载荷扩展名永不豁免（反例：无会话前缀的 .log 必须登记）。
     root = _mkroot(local_tmp)
     reg = os.path.join(root, "_registry.json")
-    _write(os.path.join(root, "_run_b800.log"), "line1\n")
+    for name in ("_run_b800.log", "_runall_b800.log", "_build_b800.log"):
+        _write(os.path.join(root, name), "x")
     io_raw.write_registry(root, reg)
     with open(reg, encoding="utf-8") as f:
         index = json.load(f)
-    assert "_run_b800.log" not in index["files"]
+    for name in ("_run_b800.log", "_runall_b800.log", "_build_b800.log"):
+        assert name not in index["files"], name
     assert io_raw.verify_registry(root, reg) == []
+    # 反例：没有会话前缀的 .log 是证据/载荷，必须登记
+    _write(os.path.join(root, "evidence_notes.log"), "keep")
+    io_raw.write_registry(root, reg)
+    with open(reg, encoding="utf-8") as f:
+        index = json.load(f)
+    assert "evidence_notes.log" in index["files"], "无前缀的 .log 是证据，必须登记"
     # 日志后续追加不构成漂移
-    _write(os.path.join(root, "_run_b800.log"), "line1\nline2\n")
+    _write(os.path.join(root, "_run_b800.log"), "x2")
     assert io_raw.verify_registry(root, reg) == []

@@ -36,7 +36,7 @@ def iter_files(root: str, exts=None):
             if fn.startswith("."):
                 continue
             if _is_run_log(fn):
-                # 滚动运行日志（_run_*.log，与 .gitignore 对齐）是会话过程记录，不是原始证据：
+                # 会话控制台捕获（_run_ / _runall_ / _build_ 前缀 + .log，与 .gitignore 对齐）是过程记录，不是原始证据：
                 # 它在登记之后仍会被追加，记哈希必然造出 CHANGED 假报警。不进登记表。
                 continue
             if exts and not fn.lower().endswith(tuple(exts)):
@@ -45,7 +45,12 @@ def iter_files(root: str, exts=None):
 
 
 def _is_run_log(fn: str) -> bool:
-    return fn.startswith("_run_") and fn.endswith(".log")
+    """会话过程记录（akfetch/akbuild/run_all 的控制台捕获），与 .gitignore 对齐：
+    登记后仍会被追加，记哈希必然造出 CHANGED 假报警；不进登记表。
+    边界写死：三个前缀（_run_ / _runall_ / _build_）+ .log 后缀。
+    2026-12-17 实测：_build_b800.log / _runall_b800.log 落在旧的 `_run_` 单前缀边界外，
+    stage1 报出 2 条 UNREGISTERED（见 KNOWN_BUGS.md X 节）——载荷扩展名永远不豁免。"""
+    return fn.endswith(".log") and fn.startswith(("_run_", "_runall_", "_build_"))
 
 
 def build_registry(root: str, exts=None, exclude_paths=()) -> dict:

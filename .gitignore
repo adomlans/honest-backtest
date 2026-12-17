@@ -21,6 +21,8 @@ _*.txt
 _*.ps1txt
 _*.pytxt
 _run_*.log
+_runall_*.log
+_build_*.log
 run_all.pyc
 
 # --- 原始数据载荷不入库：体积大、可再生、且许可不允许再分发
