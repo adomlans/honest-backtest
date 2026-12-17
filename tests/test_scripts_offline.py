@@ -457,24 +457,27 @@ def test_akfetch_warns_when_only_is_swallowed_by_default_skip(monkeypatch):
     assert m.skip_clash_warning(SimpleNamespace(only=None, skip=None)) == []
 
 
-def test_delist_miss_only_exempts_eastmoney_f10_for_delisted_codes():
-    """退市码 F10 空载荷 = 已知 miss：豁免只覆盖东财分红/资产负债表两个端点。
+def test_delist_miss_only_exempts_known_structural_empty_endpoints():
+    """退市码已知结构性空载荷 = 已知 miss：豁免端点为东财 F10（dividend/balance_sheet）+ 新浪日线 hist_sina。
 
-    退市股的 hist_raw 与新浪分红不在豁免内（新浪有记录，价格仍要拉）；在市码的 F10 也不许豁免，
-    否则风控/口径问题会被误当成已知结构性空载荷，熔断永远不触发。
+    不在豁免内：dividend_sina（新浪分红对退市股有记录）；hist_raw/hist_hfq（push2his 网络拒绝，另算）。
+    在市码任何端点都不许豁免，否则风控/口径问题会被误当成已知结构性空载荷，熔断永远不触发。
     """
     m = _load_akfetch("delistmiss")
-    assert set(m.F10_DELIST_MISS_KEYS) == {"dividend", "balance_sheet"}
+    assert set(m.DELIST_MISS_KEYS) == {"dividend", "balance_sheet", "hist_sina"}
+    assert set(m.F10_DELIST_MISS_KEYS) == set(m.DELIST_MISS_KEYS)  # 旧名兼容
     delisted = {"000611", "000621"}
     assert m.is_delist_miss("dividend", "000611", delisted)
     assert m.is_delist_miss("balance_sheet", "000621", delisted)
-    # 退市股的价格 / 新浪分红不豁免
+    assert m.is_delist_miss("hist_sina", "000611", delisted)
+    # 退市股的东财日线 / 新浪分红不豁免
     assert not m.is_delist_miss("hist_raw", "000611", delisted)
-    assert not m.is_delist_miss("hist_sina", "000611", delisted)
+    assert not m.is_delist_miss("hist_hfq", "000611", delisted)
     assert not m.is_delist_miss("dividend_sina", "000611", delisted)
-    # 在市码的东财 F10 不豁免，照常进熔断计数
+    # 在市码的 F10 / 新浪日线不豁免，照常进熔断计数
     assert not m.is_delist_miss("dividend", "000001", delisted)
     assert not m.is_delist_miss("balance_sheet", "000001", delisted)
+    assert not m.is_delist_miss("hist_sina", "000001", delisted)
 
 
 def test_load_delisted_codes_reads_delist_shards(monkeypatch):

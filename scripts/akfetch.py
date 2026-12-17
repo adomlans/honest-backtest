@@ -72,9 +72,14 @@ SOFT_KIND = "软拒答(响应无载荷)"
 UNKNOWN_KIND = "其它(可能接口改版)"
 NET_KIND = "网络拒绝"
 
-# 退市码走东财 F10（分红 / 资产负债表）结构性返回空载荷：这是已知 miss，不是端点死，
-# 不许计入熔断连续失败计数（KNOWN_BUGS P / X 节）。新浪分红路径对退市股有记录，不在豁免内。
-F10_DELIST_MISS_KEYS = ("dividend", "balance_sheet")
+# 退市码对以下端点结构性返回空载荷（已知 miss，不是端点死），不许计入熔断连续失败计数
+# （KNOWN_BUGS P / X 节；K 节实测新浪日线对摘牌码 4/4 空）：
+#  - 东财 F10：dividend / balance_sheet（摘牌代码结构性无载荷）
+#  - 新浪日线 hist_sina：摘牌代码按代码查不到，4/4 空响应
+# 不在豁免内：dividend_sina（新浪分红对退市股有记录）；hist_raw/hist_hfq（push2his 网络拒绝，另算）。
+DELIST_MISS_KEYS = ("dividend", "balance_sheet", "hist_sina")
+# 向后兼容旧名
+F10_DELIST_MISS_KEYS = DELIST_MISS_KEYS
 
 
 def load_delisted_codes() -> set:
@@ -93,8 +98,8 @@ def load_delisted_codes() -> set:
 
 
 def is_delist_miss(key: str, code: str, delisted: set) -> bool:
-    """退市码 + 东财 F10 端点 = 已知结构性空载荷：记已知 miss，不触发熔断、不重试。"""
-    return code in delisted and key in F10_DELIST_MISS_KEYS
+    """退市码 + 已知结构性空载荷端点 = 已知 miss：记已知 miss，不触发熔断、不重试、不发请求。"""
+    return code in delisted and key in DELIST_MISS_KEYS
 
 
 def classify(exc):
@@ -518,9 +523,9 @@ def main() -> int:
                 skipped += 1
                 continue
             if is_delist_miss(key, code, delisted):
-                # 退市码 F10 空载荷是已知结构性 miss：不发请求、不记失败、不动熔断计数
+                # 退市码已知结构性空载荷（东财 F10 / 新浪日线）：不发请求、不记失败、不动熔断计数
                 known_miss.append({"key": key, "code": str(code),
-                                   "reason": "退市码：东财 F10 结构性空载荷（KNOWN_BUGS P/X 节）"})
+                                   "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"})
                 known_miss_by_key[key] = known_miss_by_key.get(key, 0) + 1
                 continue
             try:
