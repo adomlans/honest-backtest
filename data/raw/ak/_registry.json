@@ -1,5 +1,5 @@
 {
-  "_built_at_utc": "2026-12-16T11:31:00+00:00",
+  "_built_at_utc": "2026-12-17T01:12:45+00:00",
   "_root": "C:\\Users\\lenovo\\Desktop\\讲义\\_作品1-honest-backtest\\data\\raw\\ak",
   "_self_excluded": "_registry.json",
   "files": {
@@ -29,9 +29,9 @@
       "sha256": "6f518c58049d69b3946b9047cb31972c83d8be67ca926438c77f3352a6cbf36a"
     },
     "_universe_sample.json": {
-      "bytes": 686,
-      "mtime_utc": "2026-12-09T11:12:59+00:00",
-      "sha256": "cfe9ba0539f6a46b26577aa88cb1fcd8000f3eaf63f6b1d50f915dfdd4066577"
+      "bytes": 10569,
+      "mtime_utc": "2026-12-17T00:57:43+00:00",
+      "sha256": "2b845bf427f64c31037c7f62efd7b85a7d17721f001617a94be3a798d801652e"
     },
     "balance_sheet/000001.parquet": {
       "bytes": 204664,
@@ -102,6 +102,121 @@
       "bytes": 277505,
       "mtime_utc": "2026-12-06T12:54:49+00:00",
       "sha256": "9806f6cce5acdaa50a44ece8715fd0395a784b8b637c3976b17ee8378cc8fd6d"
+    },
+    "balance_sheet/000039.parquet": {
+      "bytes": 304474,
+      "mtime_utc": "2026-12-17T00:58:42+00:00",
+      "sha256": "fbf7c125d1b8c4af176101f25f32461438317e80719ccf7de66af267b48a26cc"
+    },
+    "balance_sheet/000045.parquet": {
+      "bytes": 274689,
+      "mtime_utc": "2026-12-17T00:59:35+00:00",
+      "sha256": "2059024c25d0a4766fac1b09e31bf02424a1ce74e8138f967445710b16f2a183"
+    },
+    "balance_sheet/000070.parquet": {
+      "bytes": 275614,
+      "mtime_utc": "2026-12-17T01:00:28+00:00",
+      "sha256": "1ff2ecc052e2a13025fa2ea2e6fe272fa9fdea33962892beb89be1d93901ab27"
+    },
+    "balance_sheet/000100.parquet": {
+      "bytes": 291750,
+      "mtime_utc": "2026-12-17T01:00:38+00:00",
+      "sha256": "d79db7161f4182785f8c1150bb0c8f54af37307f13a822ecf04f371ae186605e"
+    },
+    "balance_sheet/000155.parquet": {
+      "bytes": 267327,
+      "mtime_utc": "2026-12-17T01:00:50+00:00",
+      "sha256": "837d8ba3418bac2edf17f1accbfb8cec2b35c7df1c6fe6488a784927710261ac"
+    },
+    "balance_sheet/000159.parquet": {
+      "bytes": 274764,
+      "mtime_utc": "2026-12-17T01:01:03+00:00",
+      "sha256": "f2dd3502bacc6802ed9a9e2cdc1fe6ec07a30bfddbbe0acfc538ce6b84532374"
+    },
+    "balance_sheet/000166.parquet": {
+      "bytes": 184804,
+      "mtime_utc": "2026-12-17T01:01:12+00:00",
+      "sha256": "4597a28e98215db387fb0ae3d5708a3909674b2843d79b5d4f99deee2579aabd"
+    },
+    "balance_sheet/000411.parquet": {
+      "bytes": 278285,
+      "mtime_utc": "2026-12-17T01:01:25+00:00",
+      "sha256": "2313f242687f009079ae6da3080d4821fa2f9f3acbd2a3183205ed5e0b78f427"
+    },
+    "balance_sheet/000504.parquet": {
+      "bytes": 262555,
+      "mtime_utc": "2026-12-17T01:01:38+00:00",
+      "sha256": "1263dc8f3dad49ab08ad749614b737a7cb4e98e867b5a60ea59bf96ee96d75c9"
+    },
+    "balance_sheet/000507.parquet": {
+      "bytes": 286243,
+      "mtime_utc": "2026-12-17T01:01:50+00:00",
+      "sha256": "52d882646572875d0abe42d1d0bb8e1e543425c35aef6dfbb735faf74b76aced"
+    },
+    "balance_sheet/000519.parquet": {
+      "bytes": 274714,
+      "mtime_utc": "2026-12-17T01:02:06+00:00",
+      "sha256": "b66c548701e9721561a82f6674024c1cdf033c1b971261ea897210a20056aa5e"
+    },
+    "balance_sheet/000545.parquet": {
+      "bytes": 261574,
+      "mtime_utc": "2026-12-17T01:02:30+00:00",
+      "sha256": "23335f49c1187b1bc8f03a4553db95d1efe90a2a0c3ef00f87e661f657ca841e"
+    },
+    "balance_sheet/000573.parquet": {
+      "bytes": 268732,
+      "mtime_utc": "2026-12-17T01:02:44+00:00",
+      "sha256": "ac00ca98ec0b4b22f9af0e991cc81213b2775a9c1d9cf407e621d7a8c4bb830c"
+    },
+    "balance_sheet/000592.parquet": {
+      "bytes": 270442,
+      "mtime_utc": "2026-12-17T01:02:57+00:00",
+      "sha256": "7a81113b0ab0972f9c32b4f7e28e8a272cc919e32984c11030f5d4bce568717b"
+    },
+    "balance_sheet/000593.parquet": {
+      "bytes": 271530,
+      "mtime_utc": "2026-12-17T01:03:09+00:00",
+      "sha256": "66ac12dfc18d1f68ca7b4820c8d43839e709b6132f0f5390accb9b2c2078b899"
+    },
+    "balance_sheet/000597.parquet": {
+      "bytes": 279770,
+      "mtime_utc": "2026-12-17T01:03:20+00:00",
+      "sha256": "dc3edf44dba8609045125ae39a8c985ee6fd1a8af16cf6176dad2043993f06c4"
+    },
+    "balance_sheet/000603.parquet": {
+      "bytes": 260574,
+      "mtime_utc": "2026-12-17T01:03:33+00:00",
+      "sha256": "2a2da885cedad535c27283e7f75a3185b08ca64051d92e65adfd638a5a62b661"
+    },
+    "balance_sheet/000612.parquet": {
+      "bytes": 272994,
+      "mtime_utc": "2026-12-17T01:03:59+00:00",
+      "sha256": "8a04fecfc0a6d9e9e427b24c205de7e5b68df0fcb68a4071cdc071d917a3e301"
+    },
+    "balance_sheet/000619.parquet": {
+      "bytes": 265213,
+      "mtime_utc": "2026-12-17T01:04:13+00:00",
+      "sha256": "e65d4b27c5c42a7cf6de3170b94fbeeeddfb380c3be11dbfb020140e0f757623"
+    },
+    "balance_sheet/000626.parquet": {
+      "bytes": 279660,
+      "mtime_utc": "2026-12-17T01:04:38+00:00",
+      "sha256": "f538ff6ebaeab1558fc2ac0e470945a0170052b38fa4601fd2fdc9cd91f41878"
+    },
+    "balance_sheet/000639.parquet": {
+      "bytes": 261944,
+      "mtime_utc": "2026-12-17T01:04:49+00:00",
+      "sha256": "87e3879b028362297b787ff0c2b8c6e2e7217db3550f2ddbf4a65cabf7ba47cd"
+    },
+    "balance_sheet/000661.parquet": {
+      "bytes": 278166,
+      "mtime_utc": "2026-12-17T01:05:01+00:00",
+      "sha256": "c7f24f66342b4e6cb45f1d420a23cb8f4a77c4613f8cd63e441723bff72e973c"
+    },
+    "balance_sheet/000663.parquet": {
+      "bytes": 276269,
+      "mtime_utc": "2026-12-17T01:05:14+00:00",
+      "sha256": "9670a1a827c8d587489cc8ad06714cb6e2f485394de51146c6c2e20ea733cb1e"
     },
     "delist_sh.parquet": {
       "bytes": 7070,
@@ -182,6 +297,121 @@
       "bytes": 17527,
       "mtime_utc": "2026-12-06T12:54:41+00:00",
       "sha256": "300a857a9cc209d19d5eff0040bd0bfe900120adc87d4bb949876763442a37e5"
+    },
+    "dividend/000039.parquet": {
+      "bytes": 17407,
+      "mtime_utc": "2026-12-17T00:58:33+00:00",
+      "sha256": "b3f4eb7d12674d3bd3382ae84ba1a058d790140a49b6a8c7be116502c6417601"
+    },
+    "dividend/000045.parquet": {
+      "bytes": 15377,
+      "mtime_utc": "2026-12-17T00:59:22+00:00",
+      "sha256": "a0cd1c329bb3d722d9c227037e414722cbe4be3282f93903d503864b7c054860"
+    },
+    "dividend/000070.parquet": {
+      "bytes": 15443,
+      "mtime_utc": "2026-12-17T01:00:16+00:00",
+      "sha256": "9c33bed816ce1c08e1c220458f878c4160087e2005eb7fb51de93ebb9f3fc5c1"
+    },
+    "dividend/000100.parquet": {
+      "bytes": 16015,
+      "mtime_utc": "2026-12-17T01:00:31+00:00",
+      "sha256": "433c95b864c219a1880bfa58b62cde75e00057a6b23a4da308670086d5d7f2d1"
+    },
+    "dividend/000155.parquet": {
+      "bytes": 15390,
+      "mtime_utc": "2026-12-17T01:00:39+00:00",
+      "sha256": "7a66d1e58af1e32a03410b2440fcc8a34d3ebd06379061d87d0a313f86e96b69"
+    },
+    "dividend/000159.parquet": {
+      "bytes": 16006,
+      "mtime_utc": "2026-12-17T01:00:52+00:00",
+      "sha256": "7a3626446fe6dbcc9a98cdbc302c439ff287e2f5522bf7a7890c9610687e837a"
+    },
+    "dividend/000166.parquet": {
+      "bytes": 15498,
+      "mtime_utc": "2026-12-17T01:01:05+00:00",
+      "sha256": "e9e95914d48c3e348be579631a666265162ce065358984430530685bacd65189"
+    },
+    "dividend/000411.parquet": {
+      "bytes": 15338,
+      "mtime_utc": "2026-12-17T01:01:14+00:00",
+      "sha256": "35160f41747f9515bbb4cc279a18931488338444480009047be6e799e4ccf58f"
+    },
+    "dividend/000504.parquet": {
+      "bytes": 14553,
+      "mtime_utc": "2026-12-17T01:01:26+00:00",
+      "sha256": "130619fef7fa9e85f55cbf2d2982a96997fbcf5cfcef3902e89db6416e99c969"
+    },
+    "dividend/000507.parquet": {
+      "bytes": 16569,
+      "mtime_utc": "2026-12-17T01:01:41+00:00",
+      "sha256": "356e7c344bc58a6aa47cdefb29f36287722bbcd82d3132629d6277c2fa899233"
+    },
+    "dividend/000519.parquet": {
+      "bytes": 15578,
+      "mtime_utc": "2026-12-17T01:01:54+00:00",
+      "sha256": "a628a2fa68b9eeb72824259aac64eaf42c22f0779804bb3904c1f510ed0f42e1"
+    },
+    "dividend/000545.parquet": {
+      "bytes": 15158,
+      "mtime_utc": "2026-12-17T01:02:19+00:00",
+      "sha256": "4f36af2f020bfced8c0c74c3b17cc827e542ce38febdd4908e782e2571aeac31"
+    },
+    "dividend/000573.parquet": {
+      "bytes": 15641,
+      "mtime_utc": "2026-12-17T01:02:33+00:00",
+      "sha256": "03129bdb91ec1b9208f0a4bdb8e5b199e128aa94595bd6e5c085b3aa15d78f0f"
+    },
+    "dividend/000592.parquet": {
+      "bytes": 14340,
+      "mtime_utc": "2026-12-17T01:02:45+00:00",
+      "sha256": "e68cf48ea8518685b6e24005befa47f1a684dccb4702a3b8e4c0506f8dfcfc45"
+    },
+    "dividend/000593.parquet": {
+      "bytes": 15197,
+      "mtime_utc": "2026-12-17T01:02:59+00:00",
+      "sha256": "da00ae88694606d6b8f1e9610e12de67084fd0c3870081baea0883b985daf87b"
+    },
+    "dividend/000597.parquet": {
+      "bytes": 15473,
+      "mtime_utc": "2026-12-17T01:03:11+00:00",
+      "sha256": "a59410024f2555c60dca2b1774801c785da22b60961b9c7f871dff12a17c11b8"
+    },
+    "dividend/000603.parquet": {
+      "bytes": 14973,
+      "mtime_utc": "2026-12-17T01:03:23+00:00",
+      "sha256": "a9732fecf3fb1419623055d51d6350f625bae8c7865ef422d59562064cc4d56e"
+    },
+    "dividend/000612.parquet": {
+      "bytes": 16292,
+      "mtime_utc": "2026-12-17T01:03:50+00:00",
+      "sha256": "0c509be16a65043fe97037f73d2e5e3f2bf0eb6ac232dda01b19fe4aca539c52"
+    },
+    "dividend/000619.parquet": {
+      "bytes": 16178,
+      "mtime_utc": "2026-12-17T01:04:01+00:00",
+      "sha256": "86f296c096c1318a003958229656a30cfa8be65f8458780ae49274422d5ecb5b"
+    },
+    "dividend/000626.parquet": {
+      "bytes": 14864,
+      "mtime_utc": "2026-12-17T01:04:28+00:00",
+      "sha256": "667df49e3ceff0bba5c04ea783fd8474132bfb6df5094f9a45c6ac6744cf67f0"
+    },
+    "dividend/000639.parquet": {
+      "bytes": 15443,
+      "mtime_utc": "2026-12-17T01:04:41+00:00",
+      "sha256": "889a484fc6ebfb4b059402d28b526160c9f3168bf3a145d7fa5d359c947cd6f2"
+    },
+    "dividend/000661.parquet": {
+      "bytes": 16016,
+      "mtime_utc": "2026-12-17T01:04:51+00:00",
+      "sha256": "6dd370d4007dec332b6cad69293f2d4e57b9b6aaee8f046e9d990189e72e3f74"
+    },
+    "dividend/000663.parquet": {
+      "bytes": 14780,
+      "mtime_utc": "2026-12-17T01:05:02+00:00",
+      "sha256": "c1fbd2a68194e33b7cc4e51011e1b58ee1a980f29d26ed37acc35bd85f1ba766"
     },
     "dividend_sina/000001.parquet": {
       "bytes": 6085,
@@ -382,6 +612,631 @@
       "bytes": 5942,
       "mtime_utc": "2026-12-08T07:45:38+00:00",
       "sha256": "97ba5cb89cd3ab3d151a9aa8eaef437ec4edf243abf5dd6a927b62272b775a98"
+    },
+    "dividend_sina/000045.parquet": {
+      "bytes": 5679,
+      "mtime_utc": "2026-12-17T00:59:25+00:00",
+      "sha256": "23101da5f8d559d2254134bf992e230118968ec45e66d0b2adc3837831f53fb8"
+    },
+    "dividend_sina/000070.parquet": {
+      "bytes": 5654,
+      "mtime_utc": "2026-12-17T01:00:19+00:00",
+      "sha256": "40f9ca0bc7d622f80a3c610bf89f36c9314a71571897a5a3681bce2f9443e7d5"
+    },
+    "dividend_sina/000100.parquet": {
+      "bytes": 5727,
+      "mtime_utc": "2026-12-17T01:00:33+00:00",
+      "sha256": "a3360dfdc10b5dcdeb80212b72733900027dc74a44a730f8b83586259b66ee52"
+    },
+    "dividend_sina/000155.parquet": {
+      "bytes": 5687,
+      "mtime_utc": "2026-12-17T01:00:42+00:00",
+      "sha256": "ba9a3971aa01cea3b7a631495eb2944e8855642150146e5cb6c0458da4c43f45"
+    },
+    "dividend_sina/000159.parquet": {
+      "bytes": 5766,
+      "mtime_utc": "2026-12-17T01:00:54+00:00",
+      "sha256": "98c945e51dc0ce5101798f31d4320f3eca5d0e8ef94c3069468ea53440eaa456"
+    },
+    "dividend_sina/000166.parquet": {
+      "bytes": 5622,
+      "mtime_utc": "2026-12-17T01:01:06+00:00",
+      "sha256": "50054e2cabab7ca9b27cc2485f45c5b67aaba9ec96cc838255f983f4b46a585d"
+    },
+    "dividend_sina/000411.parquet": {
+      "bytes": 5675,
+      "mtime_utc": "2026-12-17T01:01:16+00:00",
+      "sha256": "f7a9e03c91e1c1abae760c031d0c829bde85e61d1879637b055a02cedf7ad151"
+    },
+    "dividend_sina/000504.parquet": {
+      "bytes": 5544,
+      "mtime_utc": "2026-12-17T01:01:29+00:00",
+      "sha256": "1111a2a65d8b3c2a3a324688ccc8ea84d40ab3c37448c8f075088d78af1893b2"
+    },
+    "dividend_sina/000507.parquet": {
+      "bytes": 5863,
+      "mtime_utc": "2026-12-17T01:01:43+00:00",
+      "sha256": "d4d1327f9743c95db5bca7a58c5141c116118026f9bb481ed5ded257e4be8bbd"
+    },
+    "dividend_sina/000519.parquet": {
+      "bytes": 5741,
+      "mtime_utc": "2026-12-17T01:01:57+00:00",
+      "sha256": "32f32e8104df944540e82c2c70c46923b5f50754ec154c95cbc53cf48b97d61f"
+    },
+    "dividend_sina/000535.parquet": {
+      "bytes": 5466,
+      "mtime_utc": "2026-12-17T01:02:12+00:00",
+      "sha256": "533bb14ca1ea93b948daeae016f3e2bb471f0193df6aa73afae5076b2ba95460"
+    },
+    "dividend_sina/000545.parquet": {
+      "bytes": 5677,
+      "mtime_utc": "2026-12-17T01:02:21+00:00",
+      "sha256": "0de28089410dbca5ee12ae896a2dc460f0667da68525820cb187719d6e607c78"
+    },
+    "dividend_sina/000573.parquet": {
+      "bytes": 5740,
+      "mtime_utc": "2026-12-17T01:02:36+00:00",
+      "sha256": "1edabd357dd8d8a77fcdac71c20094629e2b8a8b70945796e26d6fe1e6dab5ef"
+    },
+    "dividend_sina/000592.parquet": {
+      "bytes": 5599,
+      "mtime_utc": "2026-12-17T01:02:49+00:00",
+      "sha256": "ad60e186da80a9467f75dd5060bb602f26ea1f577f72249d21c71a760c3b7f76"
+    },
+    "dividend_sina/000593.parquet": {
+      "bytes": 5700,
+      "mtime_utc": "2026-12-17T01:03:01+00:00",
+      "sha256": "d6b95867e4ced49006a79713d0a870b6d011cab31cc11d684ebd0f7be4444dbf"
+    },
+    "dividend_sina/000597.parquet": {
+      "bytes": 5708,
+      "mtime_utc": "2026-12-17T01:03:12+00:00",
+      "sha256": "36b3d3874644b7837ee9b4fde86d796fcbc1c666d244a3b4484eb77f53c229d1"
+    },
+    "dividend_sina/000603.parquet": {
+      "bytes": 5645,
+      "mtime_utc": "2026-12-17T01:03:25+00:00",
+      "sha256": "cc17a2d3e87324d462f510148915d6420976dbfb59db5b42c0c8c8a92f323761"
+    },
+    "dividend_sina/000611.parquet": {
+      "bytes": 5550,
+      "mtime_utc": "2026-12-17T01:03:41+00:00",
+      "sha256": "4aa354c6306bc281d058735bff8677c5998940e637480a182d6c3189adc32277"
+    },
+    "dividend_sina/000612.parquet": {
+      "bytes": 5833,
+      "mtime_utc": "2026-12-17T01:03:52+00:00",
+      "sha256": "7822e6fe48e4f78ab6291f079373b38f01825518b0bae7e9040de47d21e2cdcb"
+    },
+    "dividend_sina/000619.parquet": {
+      "bytes": 5801,
+      "mtime_utc": "2026-12-17T01:04:04+00:00",
+      "sha256": "2384681e3147a26df291b3a4cc472c7be02c0c97e4f9c77ca76c7156bee284e5"
+    },
+    "dividend_sina/000621.parquet": {
+      "bytes": 5363,
+      "mtime_utc": "2026-12-17T01:04:21+00:00",
+      "sha256": "03f2c9ddff3eb93e921fdf45f94d4b24812b0b22775546185973f81c343af276"
+    },
+    "dividend_sina/000626.parquet": {
+      "bytes": 5632,
+      "mtime_utc": "2026-12-17T01:04:29+00:00",
+      "sha256": "f24f8e64d713680f2ca5be34ba5a0133a672e440a101390e5e596ec07cc44812"
+    },
+    "dividend_sina/000639.parquet": {
+      "bytes": 5679,
+      "mtime_utc": "2026-12-17T01:04:42+00:00",
+      "sha256": "f20a6f308e15faa02fa764ed17cad079758f3fad915af2bb61bc46929944592a"
+    },
+    "dividend_sina/000661.parquet": {
+      "bytes": 5780,
+      "mtime_utc": "2026-12-17T01:04:54+00:00",
+      "sha256": "8934941f974934ac9cb365ff85bc364c42a5152b7e6cbf3470493193ebf90aa3"
+    },
+    "dividend_sina/000663.parquet": {
+      "bytes": 5627,
+      "mtime_utc": "2026-12-17T01:05:06+00:00",
+      "sha256": "e98fb51e3e0082a9202faba270b12bfe1c9a25b07c92fbebd95a450c14eefd8e"
+    },
+    "dividend_sina/000673.parquet": {
+      "bytes": 5578,
+      "mtime_utc": "2026-12-17T01:05:23+00:00",
+      "sha256": "a9c404150be4a88dd09fd4274fee7456428db2c6259db840cc8a05c58a0c87dc"
+    },
+    "dividend_sina/000689.parquet": {
+      "bytes": 5379,
+      "mtime_utc": "2026-12-17T01:05:35+00:00",
+      "sha256": "73935fdefc9309c2c60259925f66bf04aa402793cdb5ea50c368c44efbd19d6b"
+    },
+    "dividend_sina/000693.parquet": {
+      "bytes": 5505,
+      "mtime_utc": "2026-12-17T01:05:49+00:00",
+      "sha256": "c8f45bfcb37641d4fc4d06315c4bb95e658de4d1c965bb3233254066b7521242"
+    },
+    "dividend_sina/000701.parquet": {
+      "bytes": 5690,
+      "mtime_utc": "2026-12-17T01:05:58+00:00",
+      "sha256": "d25360dc457e1a85c9f4b94f131434f49036c34aad4ae057e6ebb88450a9f4e9"
+    },
+    "dividend_sina/000712.parquet": {
+      "bytes": 5716,
+      "mtime_utc": "2026-12-17T01:05:59+00:00",
+      "sha256": "97449bbee0ca0760c76845793357df9b901381c562f169172d008f437cde605b"
+    },
+    "dividend_sina/000715.parquet": {
+      "bytes": 5840,
+      "mtime_utc": "2026-12-17T01:06:00+00:00",
+      "sha256": "c0172de96f6ab19a236a1b7c46bf8730b48db9748ad6df6c614894e83a8a99e8"
+    },
+    "dividend_sina/000729.parquet": {
+      "bytes": 5932,
+      "mtime_utc": "2026-12-17T01:06:03+00:00",
+      "sha256": "693efef06e4a6001002d4cfa68da6ee87bd9367af55c7481f06eec96fa1ba7cd"
+    },
+    "dividend_sina/000739.parquet": {
+      "bytes": 5925,
+      "mtime_utc": "2026-12-17T01:06:04+00:00",
+      "sha256": "c7374295da21abc1a9e1e8101d6453f4c5d935bde8ce570786e3bcb1a54865b7"
+    },
+    "dividend_sina/000750.parquet": {
+      "bytes": 5812,
+      "mtime_utc": "2026-12-17T01:06:06+00:00",
+      "sha256": "9e78023913909260b8058bbc4f4db9891a1890077c5b713f3a153a658f49157e"
+    },
+    "dividend_sina/000757.parquet": {
+      "bytes": 5612,
+      "mtime_utc": "2026-12-17T01:06:08+00:00",
+      "sha256": "9f783ed1147e16c1695a0cc1e42a28c78cf22968ca71cf2966a83d837b46c14b"
+    },
+    "dividend_sina/000760.parquet": {
+      "bytes": 5603,
+      "mtime_utc": "2026-12-17T01:06:11+00:00",
+      "sha256": "bbec0531f112443b394c997796c871c90d7ff605235dddd69809cbf1b3f9941f"
+    },
+    "dividend_sina/000766.parquet": {
+      "bytes": 5527,
+      "mtime_utc": "2026-12-17T01:06:13+00:00",
+      "sha256": "64c12dabeb4b1e664c48c9652aca55d8733b71b2d8bc92409b4e78d9dfe2f779"
+    },
+    "dividend_sina/000786.parquet": {
+      "bytes": 5940,
+      "mtime_utc": "2026-12-17T01:06:15+00:00",
+      "sha256": "cd7382cfd9fcd3ed95ddd5aa662bff9c2e3a4979176c04053cf34dd786465a82"
+    },
+    "dividend_sina/000788.parquet": {
+      "bytes": 5774,
+      "mtime_utc": "2026-12-17T01:06:17+00:00",
+      "sha256": "4b90bf9a71316fea9d7b408f56e34b088631fa50af8bfb88a97b038317cb2028"
+    },
+    "dividend_sina/000791.parquet": {
+      "bytes": 5749,
+      "mtime_utc": "2026-12-17T01:06:20+00:00",
+      "sha256": "f75576ae50df10135c9a61f0506768c82cea7c1c4d8f1146fa280d08756e0b7b"
+    },
+    "dividend_sina/000809.parquet": {
+      "bytes": 5539,
+      "mtime_utc": "2026-12-17T01:06:23+00:00",
+      "sha256": "2d4355282bb1f42b424457b6da27fd3ca530bcec4a506e65dd6746a89a98e791"
+    },
+    "dividend_sina/000833.parquet": {
+      "bytes": 5805,
+      "mtime_utc": "2026-12-17T01:06:26+00:00",
+      "sha256": "a7bf045686e007b2df998c7a0bb5b1e0b1f50b2e1a441906b06c83350a6cfb99"
+    },
+    "dividend_sina/000835.parquet": {
+      "bytes": 5578,
+      "mtime_utc": "2026-12-17T01:06:29+00:00",
+      "sha256": "a5f9e586a37242020b6a181c02ee7f67f2319294943e550b8ecf7b1cc7c8fc52"
+    },
+    "dividend_sina/000837.parquet": {
+      "bytes": 5768,
+      "mtime_utc": "2026-12-17T01:06:31+00:00",
+      "sha256": "01a1e7e1be29c0db4fd5e7aebdde93f3a8565666874bd0789c91868309b66a5d"
+    },
+    "dividend_sina/000915.parquet": {
+      "bytes": 5780,
+      "mtime_utc": "2026-12-17T01:06:33+00:00",
+      "sha256": "72f06a988a4ae132d901bda115a749e99b29a30e8dae35323e3e69b49648f9eb"
+    },
+    "dividend_sina/000922.parquet": {
+      "bytes": 5695,
+      "mtime_utc": "2026-12-17T01:06:34+00:00",
+      "sha256": "242c4b6080905e2f85d34c6d6b80c4ab01b39e956401cf2db738a4bb4fdcabad"
+    },
+    "dividend_sina/000937.parquet": {
+      "bytes": 5820,
+      "mtime_utc": "2026-12-17T01:06:37+00:00",
+      "sha256": "fa37ea8a5b9eede40e29632e197f78e35fa20524d4fd571e2e9acfd3efaf1176"
+    },
+    "dividend_sina/000952.parquet": {
+      "bytes": 5623,
+      "mtime_utc": "2026-12-17T01:06:39+00:00",
+      "sha256": "7de248334b3eceb558477053799534c37d40ab3eb14cb65b2b15b42af39e0aaa"
+    },
+    "dividend_sina/000965.parquet": {
+      "bytes": 5711,
+      "mtime_utc": "2026-12-17T01:06:40+00:00",
+      "sha256": "2f7cb948b2cf177a7b3901357b3ec40f934e112f74747ef9c0aba5d5182440e4"
+    },
+    "dividend_sina/000973.parquet": {
+      "bytes": 5762,
+      "mtime_utc": "2026-12-17T01:06:43+00:00",
+      "sha256": "5f5aee41ba89fd6399d6f25139dc5e154f754e0e1426d9282de401cb51642433"
+    },
+    "dividend_sina/000998.parquet": {
+      "bytes": 5823,
+      "mtime_utc": "2026-12-17T01:06:46+00:00",
+      "sha256": "38bfc8ba6fb761eeb4b6eb3dd0645f3d5b763465477b40f1f659772046fde7d7"
+    },
+    "dividend_sina/001202.parquet": {
+      "bytes": 5458,
+      "mtime_utc": "2026-12-17T01:06:48+00:00",
+      "sha256": "8f81e9216c08e18aa43663f6f81d963fcc0abbf88f1f93478f500ea0a3edde1b"
+    },
+    "dividend_sina/001213.parquet": {
+      "bytes": 5456,
+      "mtime_utc": "2026-12-17T01:06:50+00:00",
+      "sha256": "88eaf022895b5a144145a4ad480781194e16ec1acd0278c3b010b186de94ec09"
+    },
+    "dividend_sina/001219.parquet": {
+      "bytes": 5435,
+      "mtime_utc": "2026-12-17T01:06:52+00:00",
+      "sha256": "a7710cb6632ae66d7ff491671c3e9791e1ea747e93638e8600e5d110f6554695"
+    },
+    "dividend_sina/001298.parquet": {
+      "bytes": 5393,
+      "mtime_utc": "2026-12-17T01:06:54+00:00",
+      "sha256": "13d8ce3ee4a0b9af1e0bd535d72bf65901b9484372cdf0caa541c4a2f15c92a0"
+    },
+    "dividend_sina/001317.parquet": {
+      "bytes": 5408,
+      "mtime_utc": "2026-12-17T01:06:57+00:00",
+      "sha256": "79bc0f96b4050e06c975a6073237c2bfca24dfe0bff4923b9f5e0c488939b9db"
+    },
+    "dividend_sina/001328.parquet": {
+      "bytes": 5385,
+      "mtime_utc": "2026-12-17T01:06:59+00:00",
+      "sha256": "4b4ce9099e027ffc47f95ce10356fe163d8b16ac1ad7985272de973990cb6ae4"
+    },
+    "dividend_sina/001365.parquet": {
+      "bytes": 600,
+      "mtime_utc": "2026-12-17T01:07:02+00:00",
+      "sha256": "a833e96f01ea15c0cb26621027a7441026e077093fd7fb4364da8b330d71de18"
+    },
+    "dividend_sina/001368.parquet": {
+      "bytes": 5434,
+      "mtime_utc": "2026-12-17T01:07:04+00:00",
+      "sha256": "505afae974120c4d8aa76a21a52123006cbac9f4c29c6a9eea5385752373ad7e"
+    },
+    "dividend_sina/001378.parquet": {
+      "bytes": 5416,
+      "mtime_utc": "2026-12-17T01:07:06+00:00",
+      "sha256": "261d13420b3d47a6b65d42bc75ee2470ec5161443353d85e2af6d745e5f5150f"
+    },
+    "dividend_sina/001382.parquet": {
+      "bytes": 5371,
+      "mtime_utc": "2026-12-17T01:07:08+00:00",
+      "sha256": "156cfe50faf53be7ca83b2d704ea37df2b134ac713c46f52213dbf66d197de8e"
+    },
+    "dividend_sina/001399.parquet": {
+      "bytes": 5329,
+      "mtime_utc": "2026-12-17T01:07:11+00:00",
+      "sha256": "6e517a4a45b231e7edea937795e3f114c531824b55e85aaf015989fd16706847"
+    },
+    "dividend_sina/001696.parquet": {
+      "bytes": 5846,
+      "mtime_utc": "2026-12-17T01:07:12+00:00",
+      "sha256": "da59cb71f64e62863f6de6e69d2651467e5d7df4409825ee59ca56328d09054f"
+    },
+    "dividend_sina/002011.parquet": {
+      "bytes": 5589,
+      "mtime_utc": "2026-12-17T01:07:14+00:00",
+      "sha256": "32c79d1233df395b65ff0506551cc829b0c304cac7a0d9c1f3f1392aa570a054"
+    },
+    "dividend_sina/002022.parquet": {
+      "bytes": 5752,
+      "mtime_utc": "2026-12-17T01:07:17+00:00",
+      "sha256": "07bd92b452b9b5590f2a628d7e108959632fa1778b7cd457a29735ea6dacfd33"
+    },
+    "dividend_sina/002027.parquet": {
+      "bytes": 5829,
+      "mtime_utc": "2026-12-17T01:07:19+00:00",
+      "sha256": "bc1962896cc3e3d6de2cede64d101b07ab1e702375624fc9fed715cc3467f582"
+    },
+    "dividend_sina/002032.parquet": {
+      "bytes": 5863,
+      "mtime_utc": "2026-12-17T01:07:20+00:00",
+      "sha256": "e5617d877a22a88175af02b1f701be2fd343300f62895eaad2f639595c7ce767"
+    },
+    "dividend_sina/002048.parquet": {
+      "bytes": 5778,
+      "mtime_utc": "2026-12-17T01:07:21+00:00",
+      "sha256": "bb81cb9a435614d23495ea2cd7d0c9d4b40dc5221d25a5e48b563f933cdb8df0"
+    },
+    "dividend_sina/002049.parquet": {
+      "bytes": 5802,
+      "mtime_utc": "2026-12-17T01:07:23+00:00",
+      "sha256": "e40f963263bfb1778c442f00457ab6419f38a33673ad94cc8866e7b71442d798"
+    },
+    "dividend_sina/002050.parquet": {
+      "bytes": 5817,
+      "mtime_utc": "2026-12-17T01:07:27+00:00",
+      "sha256": "c3b5ed87abc908c48ca006848f212b6d9e6d9f0551d1128be34e987236d776a5"
+    },
+    "dividend_sina/002057.parquet": {
+      "bytes": 5763,
+      "mtime_utc": "2026-12-17T01:07:28+00:00",
+      "sha256": "49178c558b287e06c6fe4c6e001f1c275941d4cf8803e0d49424019309cf725d"
+    },
+    "dividend_sina/002069.parquet": {
+      "bytes": 5552,
+      "mtime_utc": "2026-12-17T01:07:30+00:00",
+      "sha256": "9ae0ac52b27254e1e8f395246eb0e4211ec9352a8224ba8ad7d7668c3342fab8"
+    },
+    "dividend_sina/002070.parquet": {
+      "bytes": 5521,
+      "mtime_utc": "2026-12-17T01:07:31+00:00",
+      "sha256": "532cac7982fdc4d92bde8e1aba8a658525b813790201a7528a40e917aea4c06b"
+    },
+    "dividend_sina/002072.parquet": {
+      "bytes": 5516,
+      "mtime_utc": "2026-12-17T01:07:34+00:00",
+      "sha256": "5867462e898ce6bbaa6cc805b130a92968b5c89a627b464d10e092ddf654e587"
+    },
+    "dividend_sina/002080.parquet": {
+      "bytes": 5756,
+      "mtime_utc": "2026-12-17T01:07:36+00:00",
+      "sha256": "88f8917933c5d1c6cbe18852196600ddb11941d574dbb98920ffda687ab31a7b"
+    },
+    "dividend_sina/002084.parquet": {
+      "bytes": 5702,
+      "mtime_utc": "2026-12-17T01:07:39+00:00",
+      "sha256": "800a9026b7ab0e8cd54dd5b2e5470d481ca216fae64d8b1b7ecfd72c714daa42"
+    },
+    "dividend_sina/002085.parquet": {
+      "bytes": 5783,
+      "mtime_utc": "2026-12-17T01:07:42+00:00",
+      "sha256": "d7eeabac3d35fb8fef7c44b1967e897957a793d9fa6efdc79e43f668be2d375d"
+    },
+    "dividend_sina/002090.parquet": {
+      "bytes": 5720,
+      "mtime_utc": "2026-12-17T01:07:45+00:00",
+      "sha256": "3d6d4255d3074732ec83a6da032dda3f5fed84d523b4f368e85bd2229cdef8e8"
+    },
+    "dividend_sina/002100.parquet": {
+      "bytes": 5723,
+      "mtime_utc": "2026-12-17T01:07:48+00:00",
+      "sha256": "b38698949f258aa84f504ca1a469628a292b639f8d949c8dd5e38708b6e4d8c0"
+    },
+    "dividend_sina/002107.parquet": {
+      "bytes": 5695,
+      "mtime_utc": "2026-12-17T01:07:49+00:00",
+      "sha256": "4cf3e1eb5163a59ab0e124a3b5e3040d519337d3a454f68e2540293735f08071"
+    },
+    "dividend_sina/002110.parquet": {
+      "bytes": 5677,
+      "mtime_utc": "2026-12-17T01:07:52+00:00",
+      "sha256": "1028c7f0773e188373a9bdcc164a245f749518e7ea68e510e4999f52dc44041e"
+    },
+    "dividend_sina/002114.parquet": {
+      "bytes": 5468,
+      "mtime_utc": "2026-12-17T01:07:54+00:00",
+      "sha256": "f22fd2a5434fb5789981f1324ea8987f9b508fe8e6dcd15807d4f40a6b41b442"
+    },
+    "dividend_sina/002119.parquet": {
+      "bytes": 5647,
+      "mtime_utc": "2026-12-17T01:07:57+00:00",
+      "sha256": "33e8052140dd418719db06ba61ac2106addbf53b990ae7477bd38d1712eca99d"
+    },
+    "dividend_sina/002128.parquet": {
+      "bytes": 5741,
+      "mtime_utc": "2026-12-17T01:08:00+00:00",
+      "sha256": "a62618e7668eb777816f4dc42283b12d474c334bdf896941eccaf2be5dfeab16"
+    },
+    "dividend_sina/002129.parquet": {
+      "bytes": 5674,
+      "mtime_utc": "2026-12-17T01:08:01+00:00",
+      "sha256": "c71b552b37b9e0a9ed0e3f779bf16d5389a8e7b0f089173ac515f55f65f4ea80"
+    },
+    "dividend_sina/002135.parquet": {
+      "bytes": 5701,
+      "mtime_utc": "2026-12-17T01:08:04+00:00",
+      "sha256": "206f1ab6de0d0e5ce47bbb4b5abe282b4cbe90884e115bdf536dd917068f7e95"
+    },
+    "dividend_sina/002150.parquet": {
+      "bytes": 5675,
+      "mtime_utc": "2026-12-17T01:08:06+00:00",
+      "sha256": "4bdb088ba740c0a69ded10b6d11331a7c0ff69d9b5363447080ac55243b35b4f"
+    },
+    "dividend_sina/002158.parquet": {
+      "bytes": 5705,
+      "mtime_utc": "2026-12-17T01:08:09+00:00",
+      "sha256": "91dedf494b54683a4c0c33d8dbd66a7b6235bededc66e9fb13fdf1212d89731c"
+    },
+    "dividend_sina/002162.parquet": {
+      "bytes": 5559,
+      "mtime_utc": "2026-12-17T01:08:12+00:00",
+      "sha256": "f5b82a30f11346c34d066d8829b3b598ae461b9155aede892c9804a0b2d9e2a1"
+    },
+    "dividend_sina/002173.parquet": {
+      "bytes": 5537,
+      "mtime_utc": "2026-12-17T01:08:14+00:00",
+      "sha256": "dbbe11d2247ad4bd4c134fed461a8c3fbb87c6f0ac550cd4e0e78b6ca1229d59"
+    },
+    "dividend_sina/002195.parquet": {
+      "bytes": 5685,
+      "mtime_utc": "2026-12-17T01:08:17+00:00",
+      "sha256": "2a5aab645ca4a1a2101f256472e34576cffecfc1c6dd503a90c1d53973cbd5aa"
+    },
+    "dividend_sina/002196.parquet": {
+      "bytes": 5586,
+      "mtime_utc": "2026-12-17T01:08:20+00:00",
+      "sha256": "6bc30416730869d7466c29087ef1d48961e2444c2b1108ddce44776c55a7b786"
+    },
+    "dividend_sina/002199.parquet": {
+      "bytes": 5513,
+      "mtime_utc": "2026-12-17T01:08:22+00:00",
+      "sha256": "aa0c28c29d1701ee606922e63ce9890f8fefbe38485416613e0509c3b22bea1b"
+    },
+    "dividend_sina/002228.parquet": {
+      "bytes": 5657,
+      "mtime_utc": "2026-12-17T01:08:23+00:00",
+      "sha256": "a3c78ab286da6620b3ed2d611dc038967b10d46ffe3262561ef96432a13c8373"
+    },
+    "dividend_sina/002251.parquet": {
+      "bytes": 5675,
+      "mtime_utc": "2026-12-17T01:08:25+00:00",
+      "sha256": "f252e9905b50528e26b84324dc0460977ce135071f24a9cbb5e0980379f563ab"
+    },
+    "dividend_sina/002252.parquet": {
+      "bytes": 5858,
+      "mtime_utc": "2026-12-17T01:08:28+00:00",
+      "sha256": "ecd712c14f5d0fb5da97e9648157418637c3c774de36a0202e2bed6862e1db4e"
+    },
+    "dividend_sina/002262.parquet": {
+      "bytes": 5675,
+      "mtime_utc": "2026-12-17T01:08:30+00:00",
+      "sha256": "6ec916049454990dc7a4066ed6e4aa427c8550aef38c2f6a6dd8e5badcc7ab7f"
+    },
+    "dividend_sina/002267.parquet": {
+      "bytes": 5658,
+      "mtime_utc": "2026-12-17T01:08:31+00:00",
+      "sha256": "78f16a90a8957bf4e195c0adb36c9cb527d107bb30f8f883b388d084595ed9a4"
+    },
+    "dividend_sina/002277.parquet": {
+      "bytes": 5690,
+      "mtime_utc": "2026-12-17T01:08:34+00:00",
+      "sha256": "030f2fd957db130e1f4f55c34cf1e6d9eda9654053ecd9652e87c1b478bd514b"
+    },
+    "dividend_sina/002287.parquet": {
+      "bytes": 5728,
+      "mtime_utc": "2026-12-17T01:08:37+00:00",
+      "sha256": "82996e51351e23bf64dc91ae48349f38d278b427935738ee1f47f9a03ee92446"
+    },
+    "dividend_sina/002291.parquet": {
+      "bytes": 5516,
+      "mtime_utc": "2026-12-17T01:08:39+00:00",
+      "sha256": "f60c37b34d118774991f157a32bfcee7115f419bd7f126479151be081d90800f"
+    },
+    "dividend_sina/002297.parquet": {
+      "bytes": 5479,
+      "mtime_utc": "2026-12-17T01:08:40+00:00",
+      "sha256": "bbc95fa800ec4a97b55982a068ec66ac79d4c4a3ea7509e5ac287ce8cba125f2"
+    },
+    "dividend_sina/002298.parquet": {
+      "bytes": 5631,
+      "mtime_utc": "2026-12-17T01:08:44+00:00",
+      "sha256": "468685ea9d46c55e8398dbe84a565558ed919eb0501973e5bc84522f2858c9b2"
+    },
+    "dividend_sina/002303.parquet": {
+      "bytes": 5794,
+      "mtime_utc": "2026-12-17T01:08:46+00:00",
+      "sha256": "fc4211dbcb57830472adb6e417f48909b148e9fa2139ac1fa22953f38252b57a"
+    },
+    "dividend_sina/002306.parquet": {
+      "bytes": 5483,
+      "mtime_utc": "2026-12-17T01:08:48+00:00",
+      "sha256": "d10c304fdb6d788195a7ebe2092cb9359e4553181cb68669bb10fd40c70b1667"
+    },
+    "dividend_sina/002311.parquet": {
+      "bytes": 5708,
+      "mtime_utc": "2026-12-17T01:08:51+00:00",
+      "sha256": "d0cc67e10673c4e389ad7ea8fead549bba234409196edbba8b65cea7fe8eb638"
+    },
+    "dividend_sina/002312.parquet": {
+      "bytes": 5662,
+      "mtime_utc": "2026-12-17T01:08:54+00:00",
+      "sha256": "f74ae56f9478ffdf1ee8bfd29a23206edc587e8acda0e9a386d6b506823fe394"
+    },
+    "dividend_sina/002321.parquet": {
+      "bytes": 5514,
+      "mtime_utc": "2026-12-17T01:08:56+00:00",
+      "sha256": "e32986e984c4db321799b3c935d6caac705fac1368bc2412dec3fa6d6c259d7c"
+    },
+    "dividend_sina/002324.parquet": {
+      "bytes": 5658,
+      "mtime_utc": "2026-12-17T01:08:59+00:00",
+      "sha256": "259f03f53e76e0e4b111d3c0b8ea8c81a50495cca30543745ac52cdb1befaee0"
+    },
+    "dividend_sina/002334.parquet": {
+      "bytes": 5637,
+      "mtime_utc": "2026-12-17T01:09:02+00:00",
+      "sha256": "94deadcbe1c5ca54b1a2b876c5d8b609725aa55e4005c0988a089dc4fd2e03fd"
+    },
+    "dividend_sina/002342.parquet": {
+      "bytes": 5660,
+      "mtime_utc": "2026-12-17T01:09:04+00:00",
+      "sha256": "707a9c81ed9f34b35be6693ad7164d8a2d914516236987b6d5120ce20b6bf8f5"
+    },
+    "dividend_sina/002343.parquet": {
+      "bytes": 5548,
+      "mtime_utc": "2026-12-17T01:09:06+00:00",
+      "sha256": "528ce83b5bbfb63cdff056329b26cf8bd0120a905c7f28635aa908d25b583129"
+    },
+    "dividend_sina/002348.parquet": {
+      "bytes": 5549,
+      "mtime_utc": "2026-12-17T01:09:08+00:00",
+      "sha256": "4315453d46f8c18bcf55e11098e3ad6b2df413e391df34cf82337cdff55e2f99"
+    },
+    "dividend_sina/002351.parquet": {
+      "bytes": 5681,
+      "mtime_utc": "2026-12-17T01:09:10+00:00",
+      "sha256": "5596d8f006269ed9e04df38f3c86e0aea422bd539d56f25b5ec572631ac4d1c3"
+    },
+    "dividend_sina/002357.parquet": {
+      "bytes": 5686,
+      "mtime_utc": "2026-12-17T01:09:12+00:00",
+      "sha256": "c76cbc1560ed8bb726dde635bf86193b25cf103836a6aea08567a56088efb934"
+    },
+    "dividend_sina/002376.parquet": {
+      "bytes": 5610,
+      "mtime_utc": "2026-12-17T01:09:14+00:00",
+      "sha256": "689affa611ce010d4c97dc2de448cb885a1b58895eafe3bc3d8995f04b332c60"
+    },
+    "dividend_sina/002378.parquet": {
+      "bytes": 5671,
+      "mtime_utc": "2026-12-17T01:09:15+00:00",
+      "sha256": "28b665e2d25925ab7f2b56fe8bb46503c6fe55203a60a666b366742a0164a10f"
+    },
+    "dividend_sina/002389.parquet": {
+      "bytes": 5604,
+      "mtime_utc": "2026-12-17T01:09:17+00:00",
+      "sha256": "25dbb8bdc6913f5a1baa66c5df1f2601acaaaa8cb16643fa6ad2f0f47062951f"
+    },
+    "dividend_sina/002405.parquet": {
+      "bytes": 5620,
+      "mtime_utc": "2026-12-17T01:09:20+00:00",
+      "sha256": "0bd64dadcfc71a3a375938fd6b8192c32370553a4b12bbf6d45fdf3d7048680d"
+    },
+    "dividend_sina/002416.parquet": {
+      "bytes": 5624,
+      "mtime_utc": "2026-12-17T01:09:22+00:00",
+      "sha256": "697b14ba5dc681bd6bd37f34dfc3b109f2b45f7939b1c753dab79a1a7fa118c8"
+    },
+    "dividend_sina/002421.parquet": {
+      "bytes": 5674,
+      "mtime_utc": "2026-12-17T01:09:24+00:00",
+      "sha256": "bbc5f7967ba9dc6328548387020ac0cec11e2ff5feee7506fc48ad979ac15f6e"
+    },
+    "dividend_sina/002430.parquet": {
+      "bytes": 5700,
+      "mtime_utc": "2026-12-17T01:09:26+00:00",
+      "sha256": "805343c77cb6f817dc8033a0f623c74013489bc4742e107e8613ff0cbe88b758"
+    },
+    "dividend_sina/002432.parquet": {
+      "bytes": 5600,
+      "mtime_utc": "2026-12-17T01:09:27+00:00",
+      "sha256": "70cf4963e7a491955be9ee6b5af36987104ab4c69985b3011ad7c6cbbda21297"
+    },
+    "dividend_sina/002446.parquet": {
+      "bytes": 5544,
+      "mtime_utc": "2026-12-17T01:09:30+00:00",
+      "sha256": "b6c1b077c2c192ce78d4d7aa42eeffb983d7eb11527b827a5565a254c5a24229"
+    },
+    "dividend_sina/002479.parquet": {
+      "bytes": 5643,
+      "mtime_utc": "2026-12-17T01:09:32+00:00",
+      "sha256": "0c20ae0b1c2e33e1fbb1aab54ac2e6a8a95de66a9ef722919568e73acda082a1"
     },
     "hist_hfq/000001.parquet": {
       "bytes": 127823,
