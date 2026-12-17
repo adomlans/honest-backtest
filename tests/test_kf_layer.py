@@ -18,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from w1 import kf as KF  # noqa: E402
+from w1 import kfalign as KA  # noqa: E402
 
 # 同一张表、两种写法：KF 的 zip 里 CSV 版与 TXT 版常常并存，数值必须逐值一致
 CSV_FACTOR = """3 Fama/French Factors
@@ -163,3 +164,113 @@ def test_layout_roundtrip_lists_columns_verbatim():
     d = json.load(open(p, encoding="utf-8"))
     assert d["f.csv"]["columns"] == ["Mkt-RF", "SMB", "HML", "RF"]
     assert d["f.csv"]["delim"] == "csv" and d["对齐"] == [{"因子": "SMB"}]
+
+
+# ---- 切块机制（多块堆叠文件：25 表 8744 行 = 6x1204 + 2x760；10 表 4792 行 = 4x1198）----
+# 夹具模仿 KF 合并文件的真实排布：标签行 2 空格缩进、表头行以 ',' 开头无前导空格、数据行以日期开头。
+MULTI_SECTION = """This file stacks 3 fake tables
+  Average Value Weighted Returns -- Monthly
+,P1,P2,P3
+201501,1.00,2.00,3.00
+201502,4.00,5.00,6.00
+
+  Average Equal Weighted Returns -- Monthly
+,P1,P2,P3
+201501,-1.00,-2.00,-3.00
+201502,-4.00,-5.00,-6.00
+
+  Number of Firms
+,P1,P2,P3
+201501,100,200,300
+201502,400,500,600
+"""
+
+ANNUAL_SECTION = """  Value Weight Returns -- Annual
+,1927,1928
+  1927,  46.81,  12.34
+  1928,  -5.00,   7.89
+"""
+
+AMBIG_SECTION = """  X Value Weighted Returns -- Monthly A
+,P1
+201501,1.00
+  X Value Weighted Returns -- Monthly B
+,P1
+201501,2.00
+"""
+
+
+def test_parse_kf_text_keeps_raw_text():
+    tb = KF.parse_kf_text(CSV_FACTOR, "f.csv")
+    assert tb.raw == CSV_FACTOR
+
+
+def test_section_labels_exclude_dates_and_year_rows():
+    labels = [lb for _, lb in KF.section_labels(MULTI_SECTION)]
+    assert labels == ["Average Value Weighted Returns -- Monthly",
+                      "Average Equal Weighted Returns -- Monthly",
+                      "Number of Firms"], labels
+    # 年度数据行 '  1927, ...' 不许当标签（实盘不排除会出 222 个伪标签 vs 正确的 24 个）
+    assert [lb for _, lb in KF.section_labels(ANNUAL_SECTION)] == ["Value Weight Returns -- Annual"], "年度行不许当标签，真标签要能找到"
+
+
+def test_parse_kf_section_slices_single_block():
+    tb = KF.parse_kf_section(MULTI_SECTION, "Average Value Weighted Returns -- Monthly", "m.csv")
+    assert tb.frame.shape == (2, 3)
+    assert list(tb.frame.columns) == ["P1", "P2", "P3"]
+    assert tb.frame.iloc[0, 0] == pytest.approx(0.01)  # 百分数 -> 小数，逐值核
+    assert tb.frame.iloc[1, 2] == pytest.approx(0.06)
+    assert not (tb.frame < 0).any().any(), "不许混进别的块的数据"
+    assert "Number of Firms" not in tb.raw
+    assert "切块" in tb.notes[0]
+
+
+def test_parse_kf_section_ambiguous_label_raises():
+    with pytest.raises(KF.KFDataError, match="命中 2 处"):
+        KF.parse_kf_section(AMBIG_SECTION, "Value Weighted Returns -- Monthly", "m.csv")
+
+
+def test_parse_kf_section_missing_label_lists_all_labels():
+    with pytest.raises(KF.KFDataError) as ei:
+        KF.parse_kf_section(MULTI_SECTION, "不存在的标签", "m.csv")
+    msg = str(ei.value)
+    assert "找不到" in msg and "Number of Firms" in msg, msg
+
+
+def test_parse_kf_section_annual_block_honestly_fails():
+    # 年度块：年份行被标签规则排除，切片里没有 6/8 位日期行 -> 诚实报"找不到"，不编数
+    with pytest.raises(KF.KFDataError, match="找不到"):
+        KF.parse_kf_section(ANNUAL_SECTION, "Value Weight Returns -- Annual", "a.csv")
+
+
+def test_col_groups_manual_example_and_errors():
+    idx = pd.date_range("2015-01-31", periods=2, freq="ME")
+    frame = pd.DataFrame([[1.0, 2.0, 10.0], [3.0, 5.0, 20.0]], columns=["a", "b", "c"], index=idx)
+    sb = KA.build_col_groups(frame, 被减列=["a", "b"], 减列=["c"], name="X")
+    # 手算：(1+2)/2 - 10 = -8.5 ; (3+5)/2 - 20 = 4 - 20 = -16.0
+    assert sb.series.iloc[0] == pytest.approx(-8.5)
+    assert sb.series.iloc[1] == pytest.approx(-16.0)
+    assert sb.n_cols_used == 3 and sb.name == "X"
+    with pytest.raises(KF.KFDataError, match="为空"):
+        KA.build_col_groups(frame, 被减列=[], 减列=["c"])
+    with pytest.raises(KF.KFDataError, match="出现两次"):
+        KA.build_col_groups(frame, 被减列=["a", "a"], 减列=["c"])
+    with pytest.raises(KF.KFDataError, match="不存在"):
+        KA.build_col_groups(frame, 被减列=["zzz"], 减列=["c"])
+
+
+def test_official_col_direct_fetch_and_errors():
+    idx = pd.date_range("2015-01-31", periods=2, freq="ME")
+    frame = pd.DataFrame([[0.01, 0.02], [0.03, 0.04]], columns=["SMB", "HML"], index=idx)
+    sb = KA.build_official_col(frame, 列="SMB", name="3FF SMB")
+    assert sb.n_cols_used == 1
+    assert sb.series.iloc[0] == pytest.approx(0.01)
+    assert sb.series.iloc[1] == pytest.approx(0.03)
+    with pytest.raises(KF.KFDataError, match="列为空"):
+        KA.build_official_col(frame, 列=None)
+    with pytest.raises(KF.KFDataError, match="定位失败"):
+        KA.build_official_col(frame, 列="ZZZ")
+
+
+def test_builders_registration_covers_new_constructions():
+    assert set(KA.BUILDERS) == {"SMB", "HML", "MOM", "COL_GROUPS", "OFFICIAL_COL"}

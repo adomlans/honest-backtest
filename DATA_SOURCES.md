@@ -16,17 +16,17 @@
 → `python scripts/kfalign_run.py`（产物 `reports/kf_alignment.md`，退出码即判定）。
 同一张表常常同时有 `.CSV` 与 `.TXT` 两个版本：解析器两种都读（逗号 / 两空格分列自动判别），
 并且要求两个版本的数值逐值一致（`tests/test_kf_layer.py` 有断言）——这是 zip 自带的交叉验证。
-5x5 分组合并文件的两种排布（价值组在外 / 规模组在外）从表头上分不清，排布猜错 = 因子含义整体错位
-但相关系数照样 0.9x，所以 5x5 表必须在 `列标签` 里显式声明 `维度1/维度2/主序`（填错会被 e2e 测试判 FAIL）。
+KF 合并文件是多块堆叠（25 表 8744 行 = 6x1204 + 2x760、10 表 4792 行 = 4x1198），整表解析会把多张表的日期拼在一起：对齐声明必须给该表写「块」小节标签（只取需要的那一块），日期重复会被当场拒绝（exit 3）并指回「块」机制；列用 COL_GROUPS 显式列名（被减列/减列逐列点名）。
+5x5 表是不完整交叉（2+3+5+5+5+3+2=25），二维重贴放不下所有列，切角只是近似：2026-12-16 实证重建上界 corr SMB 0.78 / HML 0.91 / MOM 0.97，0.999 结构性不可达（KNOWN_BUGS W 节），判据 1 审计保持红。旧的 `列标签` 路径保留给单块二维表。
 落盘：`data/raw/kf/<原始 zip 名>`（zip 原样保存，不许解压后改名）
 
 | 数据 | 来源与接口参数 | 拉取时间 | 已知偏差 | 对应判据 | 列名实测 | 状态 |
 |---|---|---|---|---|---|---|
-| 3 因子 日度 (3_Factors_Daily.zip) | KF Data Library, Daily/Federal Funds 版, 2 因子与 3 因子都要 | | 只含普通股权（CRSP 200/300 码）；NYSE/AMEX/NASDAQ 全体，微盘 20% 被剔出组合构建；日度用 Fama/French 因子减当日 RF | 判据 1 因子对齐 | 解析器已支持 CSV/TXT；表名由 --list 打印后逐字符填 `kf_layout.json` 的 对齐 段落 | 未下载 |
-| 3 因子 月度 (3_Factors_Monthly.zip) | 同上, Monthly 版 | | 月度 RF 用无风险利率月率；月末为自然月末（我们的日历是交易日末，对齐时要先按月末交易日取样） | 判据 1 | 同上 | 未下载 |
-| 5 因子 月度 (5_Factors_Monthly.zip) | 同上, 5 因子（RMRF, SMB, HML, RMW, CMA） | | HML 用 ME/BM 分组、BM 用 12 月年报（非公告日），与本项目"公告日生效"口径必然有差，差多少必须量化 | 判据 1 | 同上 | 未下载 |
-| 动量组合 10_Portfolios_Prior_12_2 (10_...) | 同上, Momentum portfolios, formations 12-2 | |  formation 期跳过 1 个月；A 股停牌/壳价值会系统性压低动量溢价，对不齐不等于代码错 | 判据 1 | 同上 | 未下载 |
-| 25 组合 ME/BE 5x5 (25_Portfolios_ME_BE_5x5) | 同上 | | NYSE 破断点 + ME 分组，SMB 用 2x3 构造：与 w1/kfalign.py 的 5x5 平均口径不同，两种都要算并并列报告 | 判据 1、SMB 构造 | 同上 | 未下载 |
+| 3 因子 日度 (3_Factors_Daily.zip) | KF Data Library, Daily/Federal Funds 版, 2 因子与 3 因子都要 | 2026-12-16 | 只含普通股权（CRSP 200/300 码）；NYSE/AMEX/NASDAQ 全体，微盘 20% 被剔出组合构建；日度用 Fama/French 因子减当日 RF | 判据 1 因子对齐 | 解析器已支持 CSV/TXT；表名由 --list 打印后逐字符填 `kf_layout.json` 的 对齐 段落 | 已落盘 raw/kf（sha256 已登记；对齐已跑：重建行结构性不可达，报告 reports/kf_alignment.md，KNOWN_BUGS W 节） |
+| 3 因子 月度 (3_Factors_Monthly.zip) | 同上, Monthly 版 | 2026-12-16 | 月度 RF 用无风险利率月率；月末为自然月末（我们的日历是交易日末，对齐时要先按月末交易日取样） | 判据 1 | 同上 | 已落盘 raw/kf（sha256 已登记；对齐已跑：重建行结构性不可达，报告 reports/kf_alignment.md，KNOWN_BUGS W 节） |
+| 5 因子 月度 (5_Factors_Monthly.zip) | 同上, 5 因子（RMRF, SMB, HML, RMW, CMA） | 2026-12-16 | HML 用 ME/BM 分组、BM 用 12 月年报（非公告日），与本项目"公告日生效"口径必然有差，差多少必须量化 | 判据 1 | 同上 | 已落盘 raw/kf（sha256 已登记；对齐已跑：重建行结构性不可达，报告 reports/kf_alignment.md，KNOWN_BUGS W 节） |
+| 动量组合 10_Portfolios_Prior_12_2 (10_...) | 同上, Momentum portfolios, formations 12-2 | 2026-12-16 |  formation 期跳过 1 个月；A 股停牌/壳价值会系统性压低动量溢价，对不齐不等于代码错 | 判据 1 | 同上 | 已落盘 raw/kf（sha256 已登记；对齐已跑：重建行结构性不可达，报告 reports/kf_alignment.md，KNOWN_BUGS W 节） |
+| 25 组合 ME/BE 5x5 (25_Portfolios_ME_BE_5x5) | 同上 | 2026-12-16 | 官方 SMB/HML 是 2x3 NYSE 30/70 断点构造，KF 库不分发构造代码与断点序列，只能 5x5 切角近似（重建上界 corr 0.78/0.91，KNOWN_BUGS W 节）；5x5 表多块堆叠，对齐声明须写块标签 | 判据 1、SMB 构造 | 同上 | 已落盘 raw/kf（sha256 已登记；对齐已跑：重建行结构性不可达，报告 reports/kf_alignment.md，KNOWN_BUGS W 节） |
 | MF_dates / ret_delist（含退市收益） | KF 公开库未提供对应文件（2026-12-16 遍历 data_library 全部 ftp/*.zip 与非 zip 链接、直连 20+ 候选名均 404；是否属 CRSP 侧退市收益表未证实） | —（公开站点未提供） | 原拟用途：退市当月收益按 good/bad 退市分类赋值，只用于核对退市处理，不能当 A 股答案；现不获取，判据 3 改以 A 股退市清单侧自证 | 判据 3 退市处理（交叉验证件，非必需） | —（无文件可测） | 公开站点未提供；不追 CRSP 收费库 |
 | Time Series Breakoffs（上市/退市计数） | KF 公开库未提供对应文件（同上核查；已拆 F-F_Benchmark_Portfolios_Annual/Monthly 核对，包内为组合收益率，非上市/退市计数） | —（公开站点未提供） | 原拟用途：年度 NYSE/AMEX/NASDAQ 上市与退市数量，对照宇宙规模收缩；现不获取 | 判据 3（交叉验证件，非必需） | —（无文件可测） | 公开站点未提供；不追 CRSP 收费库 |
 
@@ -38,7 +38,7 @@
 
 ### 状态图例（2026-12-06 起换成实测词，含糊说法从这里消失）
 
-- `未下载`：还没动手（第一节的 KF 表全在这一档）。
+- `未下载`：还没动手（第一节的 KF 表 2026-12-16 已全部落盘，这一档目前没有行在用）。
 - `探测通`：`akprobe.py` 实拉到样例，列名按接口**原样**抄录进表里。
 - `探测拒`：本次探测重试后仍未通（本机全部是东财侧掐连接）。列名留空 = 未测通，**宁可空着也不许猜**。
 - `探测空`：接口通了但样本无记录（例：600000 从来没配股，接口返回 0 行 0 列）→ 拿不到列名，只能按 `ENDPOINTS[*].empty_ok` 登记「列在、这条样本没记录」；`akprobe` 会自动换下一个样本代码重试，拿到非空样例才能升成 `探测通`。

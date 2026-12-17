@@ -428,3 +428,7 @@
 | selftest/fig/README.md | synthetic | 48fe47799558 | 113 | 2026-12-16 21:01:49 |
 | TESTLOG.md | real | 25bbd99684ab | 334 | 2026-12-16 21:02:52 |
 | STATUS.md | real | e5a6d0d4a6b0 | 1726 | 2026-12-16 21:02:52 |
+| kf_alignment.md | real | d62ef91cd694 | 6555 | 2026-12-16 22:07:40 |
+| kf_alignment.md | real | 73f08f7c400b | 6557 | 2026-12-16 22:08:32 |
+| kf_alignment.md | real | af2fbd3e6305 | 6701 | 2026-12-16 22:10:15 |
+| kf_alignment.md | real | af2fbd3e6305 | 6701 | 2026-12-16 22:33:42 |

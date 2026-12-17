@@ -134,8 +134,12 @@ def test_st_costs_caveat_forces_red(real_env):
     assert "本页为什么不算达成" not in txt2
 
 
-def test_provenance_is_required(real_env):
+def test_provenance_is_required(real_env, monkeypatch):
     """来历不明的 panel.pkl 一个真实文件都不许产出。"""
+    # 隔离文档门：判据 5 只看 DATA_SOURCES.md，与面板来历无关。2026-12-16 KF 拉取
+    # 日期填实后文档门转绿是正当状态——不隔离 ROOT，本测试的「全 FAIL」会被仓库
+    # 文档状态污染（测的是面板来历，不是文档）。隔离后断言原样保持强度。
+    monkeypatch.setattr(RA, "ROOT", real_env["base"])
     with open(real_env["pkl"], "rb") as f:
         panel = pickle.load(f)
     panel["_meta"] = {"source": "some/other/script.py"}
@@ -147,6 +151,7 @@ def test_provenance_is_required(real_env):
 
 
 def test_missing_panel_does_not_fabricate(real_env, monkeypatch):
+    monkeypatch.setattr(RA, "ROOT", real_env["base"])  # 隔离文档门，见上一个测试的注释
     monkeypatch.setattr(RA, "PANEL_PKL", os.path.join(real_env["base"], "nope.pkl"))
     res = RA.stage_real()
     assert not any(res.values()), res

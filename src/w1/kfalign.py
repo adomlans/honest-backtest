@@ -115,7 +115,64 @@ def build_mom(frame: pd.DataFrame, n_top: int = 3, n_bottom: int = 3, score_axis
     return _spread(frame, score_axis, list(range(ng - n_top, ng)), list(range(n_bottom)), "MOM")
 
 
-BUILDERS = {"SMB": build_smb, "HML": build_hml, "MOM": build_mom}
+def _resolve_cols(frame: pd.DataFrame, names: list, what: str) -> list:
+    """把一串列名逐个解析：精确匹配；为空/重复/不存在都报错，绝不猜。"""
+    if not names:
+        raise KFDataError("%s 为空：显式列名必须人工逐个确认，这正是不许猜的地方" % what)
+    out, seen = [], set()
+    for nm in names:
+        got = [c for c in frame.columns if str(c) == str(nm)]
+        if not got:
+            raise KFDataError(
+                "%s：列 %r 不存在。这张表的真实列名：%s"
+                % (what, nm, " | ".join(map(str, list(frame.columns))))
+            )
+        if len(got) > 1:
+            raise KFDataError("%s：列 %r 命中 %d 列（表内重名），无法定位" % (what, nm, len(got)))
+        c = got[0]
+        if c in seen:
+            raise KFDataError("%s：列 %r 在清单里出现两次" % (what, nm))
+        seen.add(c)
+        out.append(c)
+    return out
+
+
+def build_col_groups(frame: pd.DataFrame, 被减列=None, 减列=None, name: str = "显式价差") -> SpreadBuild:
+    """显式列名价差：mean(被减列组) - mean(减列组)。
+
+    为什么需要它：5x5 表的 25 列是不完整交叉（2+3+5+5+5+3+2），n1 x n2 = 25 拆不出整数，
+    relabel_two_dims 的二维重贴放不进去；而官方 2x3 构造库里不分发，只能用 5x5 的角做近似。
+    所以每个因子用哪些列，人工逐列写死在 kf_layout.json 里——列名对不上立刻报错，不猜。
+    """
+    a = _resolve_cols(frame, list(被减列 or []), "被减列组")
+    b = _resolve_cols(frame, list(减列 or []), "减列组")
+    s = frame[a].mean(axis=1) - frame[b].mean(axis=1)
+    s.name = name
+    spec = "被减 %d 列 %s 减 %d 列 %s" % (len(a), a, len(b), b)
+    return SpreadBuild(name=name, series=s, spec=spec, n_cols_used=len(a) + len(b))
+
+
+def build_official_col(frame: pd.DataFrame, 列=None, name: str = "") -> SpreadBuild:
+    """直接取官方因子表的一列作为"自建"序列——用于跨文件互校（如 3FF SMB vs 5FF 2x3 SMB）。
+
+    这个构造不产出新因子，只是把官方列本身放进同一套审计流水线，
+    让报告直接给出两个文件之间该列的互校结论（corr / 均值差 / beta）。
+    """
+    if not 列:
+        raise KFDataError("build_official_col：列为空：必须写明取哪一列")
+    got = [c for c in frame.columns if str(c) == str(列)]
+    if len(got) != 1:
+        raise KFDataError(
+            "build_official_col：列 %r 定位失败（命中 %d 个）。真实列名：%s"
+            % (列, len(got), " | ".join(map(str, list(frame.columns))))
+        )
+    s = frame[got[0]].astype(float).rename(name or str(列))
+    return SpreadBuild(name=name or str(列), series=s,
+                       spec="官方列直取：%s" % 列, n_cols_used=1)
+
+
+BUILDERS = {"SMB": build_smb, "HML": build_hml, "MOM": build_mom,
+            "COL_GROUPS": build_col_groups, "OFFICIAL_COL": build_official_col}
 
 
 def alignment_report(

@@ -39,16 +39,44 @@ ALIGN_KEY = "对齐"
 OUT_REL = "kf_alignment.md"
 
 # --list 用的启发式：只负责"建议"，最终由人核对后写进 kf_layout.json
+# 2026-12-16：表名/块名/列名全部按 data/raw/kf 实盘文件核实（标签行逐字节对过），不再是占位名。
+# 前 3 行是重建行：官方 SMB/HML 是 2x3 NYSE 30/70 断点构造、官方 Mom 是 6 组合独立排序，
+# 库内只分发 5x5 切角与单排序十分位 ⇒ 重建行实证 0.999 结构性不可达（KNOWN_BUGS W 节），保持红。
+# 后 4 行是跨文件互校行：OFFICIAL_COL 直取 3FF 列 vs 5FF 2x3 同名列，量化官方序列自身的文件间差异。
 SUGGEST = [
-    ("SMB", "25_Portfolios_ME_BE_5x5", "SMB", {"size_axis": 1},
-     "5x5 表规模维两端各 1 组（官方 3F 是 2x3 口径，先跑，不齐再动 n_low/n_high）",
-     "3FF_FactorsMonthly", "SMB"),
-    ("HML", "25_Portfolios_ME_BE_5x5", "HML", {"value_axis": 0, "n_value": 2, "n_growth": 1},
-     "价值侧 2 组减成长侧 1 组（照抄官方 2x3 的比例；5 分位表上是近似）",
-     "3FF_FactorsMonthly", "HML"),
-    ("MOM", "10_Portfolios_P10_Reverse2", "MOM", {"score_axis": 0, "n_top": 3, "n_bottom": 3},
-     "12-2 月动量十分位取高 3 减低 3 = 官方 X-Mom 口径",
-     "3FF_FactorsMonthly", "Mom"),
+    ("SMB", "25_Portfolios_5x5.csv", "COL_GROUPS",
+     {"被减列": ["SMALL LoBM", "SMALL HiBM"], "减列": ["BIG LoBM", "BIG HiBM"], "name": "SMB"},
+     "Average Value Weighted Returns -- Monthly",
+     "2026-12-16 实证：0.999 结构性不可达（corr≈0.78，数字见 KNOWN_BUGS W 节）。官方 SMB 是 2x3 NYSE 30/70 断点构造，库只分发 5x5 切角：这里取规模两端组各 2 列均值近似，审计保持红，不改阈值",
+     "F-F_Research_Data_Factors.csv", "SMB"),
+    ("HML", "25_Portfolios_5x5.csv", "COL_GROUPS",
+     {"被减列": ["SMALL HiBM", "ME2 BM5", "ME3 BM5", "ME4 BM5", "BIG HiBM"],
+      "减列": ["SMALL LoBM", "ME2 BM1", "ME3 BM1", "ME4 BM1", "BIG LoBM"],
+      "name": "HML"},
+     "Average Value Weighted Returns -- Monthly",
+     "2026-12-16 实证：0.999 结构性不可达（corr≈0.91，数字见 KNOWN_BUGS W 节）。官方 HML 是 2x3 构造、库内不分发；BM5-BM1 的 5 分位切角是现有数据里最接近的近似",
+     "F-F_Research_Data_Factors.csv", "HML"),
+    ("MOM", "10_Portfolios_Prior_12_2.csv", "COL_GROUPS",
+     {"被减列": ["PRIOR 8", "PRIOR 9", "Hi PRIOR"], "减列": ["Lo PRIOR", "PRIOR 2", "PRIOR 3"], "name": "MOM"},
+     "Value Weight Returns -- Monthly",
+     "2026-12-16 实证：0.999 结构性不可达（corr≈0.97，数字见 KNOWN_BUGS W 节）。动量文件自述：按规模 x 前期收益单排序的十分位，与官方 Mom 的 6 组合独立排序结构不同",
+     "F-F_Momentum_Factor.csv", "Mom"),
+    ("SMB(官方互校)", "F-F_Research_Data_Factors.csv", "OFFICIAL_COL",
+     {"列": "SMB", "name": "3FF SMB"}, "",
+     "跨文件互校（非重建）：3FF 的 SMB 列直取 vs 5FF 2x3 包的 SMB 列。实证两个官方文件自身不一致：200102 为 -0.64 vs +2.87；563/760 月差 >10bp、最大 351bp ⇒ 本项目目标钉死 3FF",
+     "F-F_Research_Data_5_Factors_2x3.csv", "SMB"),
+    ("HML(官方互校)", "F-F_Research_Data_Factors.csv", "OFFICIAL_COL",
+     {"列": "HML", "name": "3FF HML"}, "",
+     "跨文件互校：3FF vs 5FF 2x3 的 HML 列，实证逐位相同（max|diff|=0，corr=1.0），本行应 PASS",
+     "F-F_Research_Data_5_Factors_2x3.csv", "HML"),
+    ("Mkt-RF(官方互校)", "F-F_Research_Data_Factors.csv", "OFFICIAL_COL",
+     {"列": "Mkt-RF", "name": "3FF Mkt-RF"}, "",
+     "跨文件互校：实证 corr≈0.999999、max|diff|=7bp、平均|差|0.30bp（94/760 月 >1bp，无 >10bp），数据 vintage 差异所致，应 PASS",
+     "F-F_Research_Data_5_Factors_2x3.csv", "Mkt-RF"),
+    ("RF(官方互校)", "F-F_Research_Data_Factors.csv", "OFFICIAL_COL",
+     {"列": "RF", "name": "3FF RF"}, "",
+     "跨文件互校：3FF vs 5FF 2x3 的 RF 列，实证逐位相同（max|diff|=0），本行应 PASS",
+     "F-F_Research_Data_5_Factors_2x3.csv", "RF"),
 ]
 
 
@@ -105,11 +133,14 @@ def pick_col(frame: pd.DataFrame, name: str, what: str) -> str:
 def spec_payload(tables: dict) -> str:
     """生成可以直接粘进 kf_layout.json 的 对齐 段落（建议值，必须人工核对）。"""
     rows = []
-    for factor, port, builder, params, note, off_tbl, off_col in SUGGEST:
-        rows.append({
-            "因子": factor, "组合表": port, "构造": builder, "参数": params,
-            "官方表": off_tbl, "官方列": off_col, "口径备注": note,
-        })
+    for factor, port, builder, params, block, note, off_tbl, off_col in SUGGEST:
+        row = {"因子": factor, "组合表": port, "构造": builder, "参数": params}
+        if block:
+            row["块"] = block
+        row["口径备注"] = note
+        row["官方表"] = off_tbl
+        row["官方列"] = off_col
+        rows.append(row)
     return json.dumps({ALIGN_KEY: rows}, ensure_ascii=False, indent=2)
 
 
@@ -131,13 +162,31 @@ def apply_labels(tb, cfg: dict):
 
 
 def build_mine(tables: dict, cfg: dict):
-    tb = apply_labels(find_table(tables, str(cfg["组合表"]), "组合表"), cfg)
+    tb = find_table(tables, str(cfg["组合表"]), "组合表")
+    if cfg.get("块"):
+        # 多块堆叠文件：先按小节标签切块再构造。整表解析会把多张表的日期拼在一起
+        # （25 表 8744 行 = 6x1204 + 2x760；10 表 4792 行 = 4x1198）。
+        tb = KF.parse_kf_section(tb.raw, str(cfg["块"]), tb.name)
+    tb = apply_labels(tb, cfg)
+    if tb.frame.index.has_duplicates:
+        # KF 合并文件整表解析 = 多块日期拼一起（25 表 8744 行 = 6x1204 + 2x760），
+        # 对出来的相关系数是垃圾。当场拒绝并指向「块」机制，不要等到 concat
+        # 才抛 cannot reindex on an axis with duplicate labels 崩掉。
+        dup = tb.frame.index[tb.frame.index.duplicated()].unique()[:3]
+        raise KF.KFDataError(
+            "因子 %s 的组合表 %s %s：日期重复，同一日期出现多行（如 %s）。"
+            "KF 合并文件是多块堆叠（25 表 8744 行 = 6x1204 + 2x760；10 表 4792 行 = 4x1198），"
+            "整表解析会把多张表的日期拼在一起，对出来的相关系数是垃圾。"
+            "在 kf_layout.json 给该表声明「块」小节标签，只取需要的那一块。"
+            % (cfg.get("因子"), cfg.get("组合表"),
+               "切块之后仍重复：标签切片跨了块，或文件本身异常" if cfg.get("块") else "且没有声明块",
+               ", ".join(str(d.date()) for d in dup)))
     builder = KA.BUILDERS.get(str(cfg.get("构造", "")))
     if builder is None:
         raise KF.KFDataError("构造 %r 不认识，只能是 %s" % (cfg.get("构造"), sorted(KA.BUILDERS)))
     params = dict(cfg.get("参数") or {})
     if not params:
-        raise KF.KFDataError("因子 %s 的 参数 为空：轴向（size_axis/value_axis/score_axis）必须人工确认"
+        raise KF.KFDataError("因子 %s 的 参数 为空：轴向（size_axis/value_axis/score_axis）或显式列名（被减列/减列/列）必须人工确认"
                              % cfg.get("因子"))
     return tb.frame, builder(tb.frame, **params)
 
@@ -159,6 +208,7 @@ def run_alignments(tables: dict, specs: list, corr: float, bp: float, beta: floa
         specs_out.append(pd.DataFrame([{
             "因子": sb.name, "组合表": cfg.get("组合表"), "构造": cfg.get("构造"),
             "参数": json.dumps(cfg.get("参数"), ensure_ascii=False),
+            "块": cfg.get("块") or "",
             "用到列数": sb.n_cols_used, "口径": cfg.get("口径备注", ""),
             "列标签": ("显式声明 " + json.dumps(cfg.get("列标签"), ensure_ascii=False)) if cfg.get("列标签") else "用解析器读到的列名",
             "构造说明": sb.spec,
@@ -233,11 +283,17 @@ def main() -> int:
         + "\n\n## 3. 判定\n\n" + ("**PASS**：判据 1 通过，后面的自建因子结论可以建立在同一套口径上。\n"
                                  if ok else
                                  "**FAIL**：判据 1 未通过 ⇒ 项目禁止进入\"用自建因子谈收益\"的阶段。\n"
-                                 "先看第 1 节的口径（分组数、加权、月末口径、退市收益），别看代码。\n")
+                                 "先看第 1 节的口径（分组数、加权、月末口径、退市收益），别看代码。\n"
+                                 "第 1 节的口径备注若已写明结构性不可达（官方构造库内不分发、只能取近似角），\n"
+                                 "则此 FAIL 是数据边界而不是配置错误：保持红、不改阈值、不换官方目标。\n")
         + "\n## 4. 这次没能覆盖的东西\n\n"
         + "- 对齐的是**月度**序列；日频口径（停牌日处理、RET vs RET_Deli）另有一判，未做。\n"
-        + "- 官方 SMB/HML 是 2x3 口径，本表用 5x5 分组的近似去拟合，均值差在几个 bp 内属预期；"
-          "超过阈值时要先怀疑轴向而不是先怀疑这个近似。\n"
+        + "- 2026-12-16 实证：重建行的 0.999 **结构性不可达**（SMB≈0.78 / HML≈0.91 / MOM≈0.97，"
+          "数字与原因见 KNOWN_BUGS W 节）。官方 SMB/HML 是 2x3 NYSE 30/70 断点构造、官方 Mom 是 6 组合独立排序，"
+          "库内只分发 5x5 切角与单排序十分位；重建行按数据边界保持红，不改阈值、不换官方目标。\n"
+        + "- 官方序列跨文件互校（见因子名带「官方互校」的行）：HML/RF 在 3FF 与 5FF 2x3 两文件逐位相同，"
+          "Mkt-RF 最大差 7bp（数据 vintage 差异）；SMB 两个官方文件自身不一致（200102: -0.64 vs +2.87，"
+          "563/760 月差 >10bp）⇒ 本项目对齐目标钉死 3FF 月表。\n"
     )
     RP.ReportWriter(argv.reports, "real").write(argv.out, body)
     print("\n判定：%s ；产物 %s" % ("PASS" if ok else "FAIL", os.path.join(argv.reports, argv.out)))

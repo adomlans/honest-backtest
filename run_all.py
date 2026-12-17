@@ -871,7 +871,7 @@ def st_status(ok2: bool, ok3: bool, ok4: bool, ok5: bool, ok6: bool, ok7: bool,
         rows.append({"判据": cid + " " + text, "代码/测试侧": code[cid],
                      "真实数据侧": data_side[cid],
                      "还差什么": {
-                         "1": "RUNBOOK 第7步：下载 KF zip → run_all --register → kfalign_run --list → 填 config/kf_layout.json 的 对齐 段落",
+                         "1": "对齐段已填（7 行 = 3 重建 + 4 官方互校）、审计已跑（reports/kf_alignment.md，exit 1）；重建行结构性不可达（上界 corr SMB 0.78/HML 0.91/MOM 0.97，KNOWN_BUGS W 节）；这是数据边界不是配置错误：保持红、不改阈值不换官方目标",
                          "2": "无（检测器不依赖真实数据）",
                          "3": "RUNBOOK 第4-5步：akfetch 拉全 → akbuild 装配 → 真实面板的消失标的数与差额",
                          "4": "RUNBOOK 第6步：reports/real/04_costs.md（run_all 自动产出；缺则看 real_backtest 的报错）",

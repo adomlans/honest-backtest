@@ -176,12 +176,13 @@ python -X utf8 run_all.py
 
 ## 第 7 步 · 判据 1：Ken French 对齐（全程离线，卡的是耐心）
 
-1. 到 `https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html` 下载 7 个 zip（3/5 因子 日度+月度、`10_Portfolios_Prior_12_2`、`25_Portfolios_ME_BE_5x5`、`MF_dates`、Time Series Breakoffs），**原样**放进 `data/raw/kf/`（不许解压后改名）。
+1. 到 `https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html` 下载 6 个 zip（3 因子日度+月度、5 因子月度、`10_Portfolios_Prior_12_2`、`25_Portfolios_ME_BE_5x5`、动量因子 `F-F_Momentum_Factor`），**原样**放进 `data/raw/kf/`（不许解压后改名）。原清单里的 `MF_dates` / Time Series Breakoffs 公开站点不提供（2026-12-16 核查登记：DATA_SOURCES 第 30/31 行、KNOWN_BUGS T 节），不用追。
 2. `python -X utf8 run_all.py --register` → 给 `data/raw/**` 记 sha256（此后改一个字节都会被 stage1 抓到）。
 3. `python -X utf8 scripts/kfalign_run.py --list` → 打印 zip 里的**真实表名** + 一段可粘贴的「对齐」声明。
-4. 把那段粘进 `config/kf_layout.json`，然后**逐字符核对**表名/列名/轴向；5x5 表必须在 `列标签` 里显式声明 `维度1/维度2/主序`（两种排布从表头分不出来，猜错 = 因子含义整体错位但相关系数照样 0.9x）。
+4. 把那段粘进 `config/kf_layout.json`，然后**逐字符核对**表名/列名/轴向。注意 SUGGEST 只是起点：KF 合并文件是多块堆叠（25 表 8744 行、10 表 4792 行），组合表必须声明「块」小节标签，列用 COL_GROUPS 显式列名点名（5x5 是不完整交叉，二维重贴放不下；表名/列名以 --list 实测为准，SUGGEST 里的占位名对不上）。块没声明或切片后日期仍重复 ⇒ 当场 exit 3 拒绝，不许硬跑。
 5. `python -X utf8 scripts/kfalign_run.py` → 产出 `reports/kf_alignment.md`，退出码即判定；再 `python -X utf8 run_all.py` 让状态落进 STATUS。
 - **过**：corr > 0.999 且月均差 < 5bp 且 beta≈1。对不齐时**先怀疑口径**（月末取样、RF 扣法、 formation 期跳月、NYSE 破断点），别调阈值。
+- **预期判定（2026-12-16 实证）**：重建行结构性不可达 —— 官方 SMB/HML 是 2x3 NYSE 30/70 断点构造、官方 Mom 是 6 组合独立排序，公开库不分发构造代码；5x5 切角重建上界 corr SMB 0.78 / HML 0.91 / MOM 0.97。这一步的诚实终态就是 FAIL exit 1（reports/kf_alignment.md + KNOWN_BUGS W 节）：保持红、不改阈值、不换官方目标。
 - 耗时：下载 30-60 分钟（看网络），跑 <1 分钟。
 
 ## 第 8 步 · 写你唯一该写的两个文件
@@ -211,7 +212,7 @@ git push -u origin main
 | 0-3 步（体检/探测/冒样） | **约 1 小时** |
 | 4 步（全宇宙 A / 抽样 B） | **7 小时 / 1.2 小时** |
 | 5-6 步（装配 + run_all） | **0.5 小时** |
-| 7 步（KF 七个 zip + 对齐） | **1-2 小时** |
+| 7 步（KF 六个 zip + 对齐） | **1-2 小时** |
 | 8-9 步（写文档 + 提交） | **2-3 小时** |
 | 合计 | **约 12 小时**（抽样路线约 6 小时） |
 

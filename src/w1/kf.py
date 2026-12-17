@@ -25,6 +25,7 @@ import pandas as pd
 MISSING_MARKERS = (-99.99, -99.999, -99.9999)
 _DATE6 = re.compile(r"^\d{6}$")
 _DATE8 = re.compile(r"^\d{8}$")
+_YEAR4 = re.compile(r"^\d{4}$")
 
 
 class KFDataError(ValueError):
@@ -41,6 +42,7 @@ class KFTable:
     notes: list
     delim: str = "ws"            # 'ws' = TXT 的两空格分列；'csv' = 逗号分隔
     raw_header: list = dataclasses.field(default_factory=list)
+    raw: str = ""                # 原文：多块堆叠文件要先按小节标签切块再解析，切块需要原文
 
     def describe(self) -> str:
         lines = [
@@ -183,7 +185,63 @@ def parse_kf_text(text: str, name: str = "kf") -> KFTable:
     if axis_names:
         notes.append("轴/说明行: " + " / ".join(axis_names[:3]))
     return KFTable(name=name, frame=df, freq=freq, units=units, missing=int(np.isnan(vals).sum()),
-                   notes=notes, delim=delim, raw_header=list(cols))
+                   notes=notes, delim=delim, raw_header=list(cols), raw=text)
+
+
+_SECTION_LINE = re.compile(r"^\s{2,}\S")
+
+
+def section_labels(text: str) -> list:
+    """找多块堆叠文件里的小节标签行：[(行号(0基), 标签文本)]。
+
+    规则：行以 >=2 个空格开头且后跟非空白，且首 token 不是 6/8 位日期、不是 4 位年份。
+    年份排除是必须的：年度数据行形如 '  1927,  46.8119, ...'（2 空格缩进），
+    不排除会把它们当标签——25 表实测 222 个伪标签 vs 正确的 24 个。
+    表头行以 ',' 开头、无前导空格，不匹配本规则。
+    """
+    out = []
+    for i, ln in enumerate(text.splitlines()):
+        if not _SECTION_LINE.match(ln):
+            continue
+        tok = ln.strip().split(",")[0].strip()
+        first = re.split(r"\s+", tok, maxsplit=1)[0] if tok else ""
+        if _is_date(first) or _YEAR4.match(first):
+            continue
+        out.append((i, ln.strip()))
+    return out
+
+
+def parse_kf_section(text: str, label: str, name: str = "kf") -> KFTable:
+    """按小节标签从多块堆叠文件里切出单独一块再解析。
+
+    KF 的合并文件把多张表叠在同一段文本里（价值加权/等权/公司数/市值/BE-ME/OP/投资…），
+    整表一次解析会把所有块的日期拼在一起（25 表 8744 行 = 6x1204 + 2x760）。
+    切片 = 标签行 -> 下一标签行（不含），整段交 parse_kf_text（自动找首日期行 + 回溯表头）。
+    标签匹配：子串命中，先大小写敏感、再忽略大小写；0 处或多处命中都报错，绝不猜。
+    """
+    lines = text.splitlines()
+    labels = section_labels(text)
+    hits = [(i, lb) for i, lb in labels if label in lb]
+    if not hits:
+        hits = [(i, lb) for i, lb in labels if label.lower() in lb.lower()]
+    if not hits:
+        raise KFDataError(
+            name + "：找不到小节标签 %r。该文件的全部小节标签：%s"
+            % (label, " / ".join("L%d %s" % (i + 1, lb) for i, lb in labels)))
+    if len(hits) > 1:
+        raise KFDataError(
+            name + "：小节标签 %r 命中 %d 处（L%s）：切块标签必须唯一，请写得更完整"
+            % (label, len(hits), ", ".join("L%d" % (i + 1) for i, _ in hits)))
+    i0, lb = hits[0]
+    nxt = len(lines)
+    for i, _ in labels:
+        if i > i0:
+            nxt = i
+            break
+    seg = "\n".join(lines[i0 + 1:nxt])
+    tb = parse_kf_text(seg, name)
+    tb.notes.insert(0, "切块：标签 L%d %r，切片到下一标签行为止（不含）" % (i0 + 1, lb))
+    return tb
 
 
 def relabel_two_dims(table: KFTable, dim1: list, dim2: list, major: str = "dim1") -> KFTable:
