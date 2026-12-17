@@ -135,6 +135,7 @@ python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --codes "00000
 | C `--limit 800` | —— | —— | **禁止**。`--limit` 是按代码排序截断，800 只全是深市主板，是有偏样本 |
 
 - **断点续跑**：`Ctrl+C` 或断网之后重跑命令，已存在的分片自动跳过（`--dry-run` 会显示还剩多少格），只有 `--overwrite` 才会重来。注意：**同命令续跑不会自动补缺失类型**——默认 `--skip` 里 `hist_sina` 仍被跳过，push2his 不复活则 `hist_raw` 照拒；要让价格跟 bs 同码下来（判据 6 FM 门），B 路续跑必须显式写全 `--skip hist_qfq allotment_sina mv_daily index_cons` 打开 `hist_sina`，否则只会再堆一批孤儿 bs。
+- **已拍板（2026-12-17）：续走路 B**。顺序：先小批在市码探新浪日线覆盖（探通再放 `--sample 800`），命令 `python -X utf8 scripts/akfetch.py --start 20150101 --end 20251231 --sample 800 --skip hist_qfq allotment_sina mv_daily index_cons`。路 A 的 push2his 复测只服务判据 2 两路对账，与判据 6 分开算。
 - **抽样名单会被记下来**：`--sample` 会把种子（默认 `w1-universe-v1`）、抽中名单、全宇宙只数与 sha256 前 12 位写进 `data/raw/ak/_universe_sample.json`。这是给别人复查用的，不许手改。
 - **过（两道门，别混）**：① 判据 2 价格覆盖门——再跑 `--dry-run`，`本次待发` ≈ 0；`hist_raw` 分片数 ≥ 宇宙只数 90%（两路对账需要东财 raw+hfq）。② 判据 6 FM 门——**价格分片（hist_raw ∪ hist_sina）∩ `balance_sheet` 的只数 ≥ 50**（`min_n=50` 口径；`min_names=20` 横截面另说）。90% 覆盖不等于 FM 做得成，反之亦然；只拉到孤儿 bs（有财务没价格）不算过 FM 门。
 - 中途别 sleep 电脑；下载失败的分片会记在日志里，最后统一重跑一次命令补。
