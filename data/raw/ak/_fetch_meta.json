@@ -1,25 +1,60 @@
 {
   "start": "20150101",
-  "end": "20251231",
+  "end": "20261217",
   "keys": [
-    "hist_sina"
+    "trade_calendar",
+    "list_sh_main",
+    "list_sh_kcb",
+    "list_sz",
+    "list_bj",
+    "delist_sh",
+    "delist_sz",
+    "delisted_em",
+    "st_list",
+    "hist_raw",
+    "hist_hfq",
+    "hist_sina",
+    "dividend",
+    "dividend_sina",
+    "balance_sheet",
+    "industry_name_em",
+    "industry_cons_em"
   ],
-  "n_codes": 23,
-  "written": 18,
-  "already_there": 0,
-  "failures_this_run": 5,
-  "failures_carryover": 10,
-  "empty_shards": 0,
+  "n_codes": 800,
+  "written": 2380,
+  "already_there": 280,
+  "failures_this_run": 23,
+  "failures_carryover": 0,
+  "empty_shards": 8,
+  "known_miss": 97,
   "failures_by_key": {
-    "hist_sina": 5
+    "balance_sheet": 4,
+    "delisted_em": 1,
+    "dividend": 4,
+    "hist_hfq": 6,
+    "hist_raw": 5,
+    "hist_sina": 1,
+    "industry_name_em": 1,
+    "st_list": 1
+  },
+  "known_miss_by_key": {
+    "balance_sheet": 38,
+    "dividend": 21,
+    "hist_sina": 38
   },
   "failures_by_kind": {
-    "软拒答(响应无载荷)": 5
+    "网络拒绝": 13,
+    "软拒答(响应无载荷)": 9
   },
-  "circuit_broken": [],
+  "circuit_broken": [
+    "balance_sheet",
+    "dividend",
+    "hist_hfq",
+    "hist_raw"
+  ],
   "soft_retries": 1,
   "akshare": "1.18.97",
-  "elapsed_sec": 389.2,
-  "at_local": "2026-12-16 19:31:00",
+  "elapsed_sec": 7636.2,
+  "at_local": "2026-12-17 15:14:43",
   "note": "原样落盘，未改列名/未去重/未排序；加工只发生在 akbuild.py"
 }

@@ -1,1 +1,42 @@
-[]
+[
+  {
+    "key": "dividend_sina",
+    "code": "301660",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "301677",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "301707",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "920025",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "920071",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "920288",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "920289",
+    "shape": "(0, 0)"
+  },
+  {
+    "key": "dividend_sina",
+    "code": "920296",
+    "shape": "(0, 0)"
+  }
+]

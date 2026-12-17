@@ -1,0 +1,487 @@
+[
+  {
+    "key": "hist_sina",
+    "code": "000005",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000005",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000005",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000535",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000535",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000535",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000611",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000611",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000611",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000621",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000621",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000621",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000673",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000673",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000673",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000689",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000689",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000689",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000693",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000693",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000693",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000760",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000760",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000760",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "000835",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "000835",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "000835",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "002070",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "002070",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "002070",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "002604",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "002604",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "002604",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "002731",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "002731",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "002731",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "002770",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "002770",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "002770",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "200413",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "200413",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "200413",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300028",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300028",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300028",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300064",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300064",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300064",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300089",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300089",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300089",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300104",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300104",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300104",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300108",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300108",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300108",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300117",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300117",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300117",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "300282",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "dividend",
+    "code": "300282",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "300282",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600086",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600086",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600102",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600102",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600112",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600112",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600139",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600139",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600200",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600200",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600385",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600385",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600387",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600387",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600646",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600646",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600670",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600670",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600677",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600677",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600696",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600696",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600837",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600837",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "600840",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "600840",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "601268",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "601268",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "601989",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "601989",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "603003",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "603003",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "hist_sina",
+    "code": "688555",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  },
+  {
+    "key": "balance_sheet",
+    "code": "688555",
+    "reason": "退市码：东财 F10 / 新浪日线结构性空载荷（KNOWN_BUGS P/X、K 节）"
+  }
+]

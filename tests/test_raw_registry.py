@@ -96,3 +96,19 @@ def test_require_registered_raises_only_on_drift(local_tmp):
     with pytest.raises(io_raw.RawDataError) as excinfo:
         io_raw.require_registered(root, reg)
     assert "CHANGED" in str(excinfo.value)
+
+
+def test_rolling_run_log_is_not_registered(local_tmp):
+    # _run_*.log 是会话过程记录（与 .gitignore 对齐），不是原始证据：登记后仍会被追加，
+    # 记哈希必然造出 CHANGED 假报警。登记表应整体跳过它，verify 也不报警。
+    root = _mkroot(local_tmp)
+    reg = os.path.join(root, "_registry.json")
+    _write(os.path.join(root, "_run_b800.log"), "line1\n")
+    io_raw.write_registry(root, reg)
+    with open(reg, encoding="utf-8") as f:
+        index = json.load(f)
+    assert "_run_b800.log" not in index["files"]
+    assert io_raw.verify_registry(root, reg) == []
+    # 日志后续追加不构成漂移
+    _write(os.path.join(root, "_run_b800.log"), "line1\nline2\n")
+    assert io_raw.verify_registry(root, reg) == []

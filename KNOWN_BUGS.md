@@ -512,7 +512,7 @@
 - **切块机制与重复日期门**：KF 合并文件是多块堆叠（25 表 8744 行 = 6 块 x 1204 + 2 块 x 760；10 表 4792 行 = 4 块 x 1198），整表解析会把多张表的日期拼在一起。kf.parse_kf_section 按小节标签切块（标签规则 `^\s{2,}\S` 且首 token 非日期；4 位年份行必须排除，否则实盘 25 表会出 222 个伪标签 vs 正确的 24）；多命中报错并列出全部位置。build_mine 重复日期门：没声明块、或切片后日期仍重复 ⇒ 当场 exit 3 指回「块」机制。旧行为是 alignment_report 的 pd.concat 崩 `cannot reindex on an axis with duplicate labels`，exit 1 是崩溃码不是诚实 FAIL。此检查不放 parse_kf_text —— --list 依赖整表解析成功显示全貌。
 - **偏差方向 / 处置**：重建行系统性低于官方（beta 0.39~0.83、均值差 ±5~12bp）—— 这些数字是「公开库能重建多少」的上界，不据此声称判据 1 达成。目标钉 3FF 月度；判据 1 保持 exit 1 红；不改阈值、不换官方目标、不动 min_n / min_names。报告 §3 已写明数据边界语义。
 
-## X. 2026-12-17：B 路 800 抽样扩宇宙（进行中）——东财侧端点早段熔断，价格/财务覆盖未达标，冷却后断点续跑
+## X. 2026-12-17：B 路 800 抽样扩宇宙——首跑东财侧熔断、孤儿 bs；路 B 续跑已收尾（FM 门达标，判据 2 对账门仍红）
 
 - **抽样口径（RUNBOOK 第 4 步 B 路 `--sample 800`）**：种子 `w1-universe-v1`，全宇宙 5951，全宇宙 sha256 前 12 `63319be1415e`，抽中名单、种子与全宇宙哈希落 `data/raw/ak/_universe_sample.json`（可审计，不许手改）。`--limit` 截断是有偏样本（C 路，禁止），`--sample` 才是随机抽样。
 - **本次落盘（停跑时计数；parquet 被 gitignore，证据以 `_registry.json` 为准）**：`balance_sheet` 14→37、`dividend` 14→37、`dividend_sina` 40→165；价格端点未增：`hist_raw` 17、`hist_hfq` 8、`hist_sina` 20（本轮 `hist_sina` 保持在默认 skip，现有 20 片复用）。
@@ -523,3 +523,12 @@
 - **偏差方向 / 量级**：本轮新落的财务/分红分片尚未重新装配，面板仍是原 33 只；扩宇宙结论待续跑 + 重装 + `run_all` 之后再下。抽样按只数随机抽，微盘/尾部段被切掉的比例最大：800 只够端到端与量级判断，**不够**外推到"A 股"，也不够在小市值/微盘段做显著性检验。
 - **续跑验收门（别认错）**：判据 6 只认 **价格分片 ∩ `balance_sheet` 的只数 ≥ 50**（`min_n=50` 口径；`min_names=20` 横截面另说）；`hist_raw` ≥ 宇宙 90% 是判据 2 两路对账的价格覆盖门，不是 FM 门——90% 达成不代表 FM 做得成，反之亦然。
 - **处置**：续跑必须让价格跟 bs 同码下来——路 A 先 `--sleep 12` 单点复测确认 push2his 通了再同命令续跑（每只在市码 `hist_raw` + `balance_sheet` 一起拿）；路 B 不等 push2his，把 `hist_sina` 从 `--skip` 写全去掉（`--skip hist_qfq allotment_sina mv_daily index_cons`），每只拿 `hist_sina` + `balance_sheet`，走 akbuild 的价格回退（现有 33 只面板正是 hist_raw 14 + hist_sina 19，已验证能走）；新浪对摘牌码已测 4/4 空（K 节），路 B 只覆盖在市股，一票一源不许破。**已拍板（2026-12-17）**：续走路 B——先小批在市码探新浪日线覆盖，探通再放 `--sample 800` 抽样；命令 `--skip hist_qfq allotment_sina mv_daily index_cons` 打开 `hist_sina`；路 A 的 push2his 复测结果只服务判据 2 两路对账，与判据 6 分开算。退市码 F10 / 新浪日线空载荷已记为已知 miss、不触发熔断计数（补丁在 `scripts/akfetch.py` 的 `is_delist_miss` / `DELIST_MISS_KEYS` / `_known_miss.json`；F10 部分随 `a9a0464` 提交，新浪日线豁免为同日追加）。门槛 `min_n=50` / `min_names=20` 一个不动；若冷却后价格仍不跟 bs 下来，判据 6 保持红，记为诚实终态，不许绕。
+
+### 续跑终态（2026-12-17 15:14 跑完，证据以 `_registry.json` 为准）
+
+- **落盘计数（parquet 实算）**：`balance_sheet` 719、`dividend` 388、`hist_sina` 779、`hist_raw` 18、`hist_hfq` 10、`dividend_sina` 836。已知 miss 97（bs 38 / dividend 21 / sina 38），退市码三类空载荷不发请求、不进失败簿、不动熔断计数。
+- **熔断端点**：`balance_sheet` / `dividend` / `hist_hfq` / `hist_raw` 本轮熔断；`hist_sina` 仅 1 次失败、未熔断。`hist_raw`/`hist_hfq` 仍是 push2his 网络拒绝，`dividend` 软拒答熔断挡住后续分红格子（不影响 FM 门：FM 要 mom + bm，分红只进 TR）。
+- **FM 门达成**：价格码 = `hist_raw` 18 ∪ `hist_sina` 779；FM 池 = `balance_sheet` ∩ 价格 = **719**，孤儿 bs（有财务没价格）**0**。盘上横截面 `min_n=50` / `min_names=20` 均达标。重装后面板 764 只 × 2674 天，财务记录 44151 条、有财务记录 719 只；FM 回归 124 期，每期同时有 mom 与 bm（加工前后）最多 **388** 只。
+- **两道验收门分开记账（别认错）**：FM 门（价格∩bs ≥ 50）**已达成 719**；判据 2 两路对账的 `hist_raw` 覆盖门（≥宇宙 90%）**未达成**——东财 raw 仅 18 只，754 只无 hfq 分片，新浪顶不上两路对账，判据 2 保持红是数据边界，不许拿合成数据或新浪单源冒充两路对账。
+- **抽样边界仍在**：764 只来自 800 随机抽样，全宇宙 5951 只未全量；FM 系数（mom -0.0125 / bm -0.0119）只是抽样内描述性统计，样本内外未分、变体单一，不外推到"A 股"，不做微盘段显著性结论。
+- **登记表口径**：滚动运行日志 `_run_*.log` 不进 raw 登记表（与会话过程记录对齐，非原始证据）；`io_raw.iter_files` 跳过该类文件，旧登记条目已随 `--register` 重建清除。

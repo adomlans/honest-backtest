@@ -35,9 +35,17 @@ def iter_files(root: str, exts=None):
         for fn in sorted(filenames):
             if fn.startswith("."):
                 continue
+            if _is_run_log(fn):
+                # 滚动运行日志（_run_*.log，与 .gitignore 对齐）是会话过程记录，不是原始证据：
+                # 它在登记之后仍会被追加，记哈希必然造出 CHANGED 假报警。不进登记表。
+                continue
             if exts and not fn.lower().endswith(tuple(exts)):
                 continue
             yield os.path.join(dirpath, fn)
+
+
+def _is_run_log(fn: str) -> bool:
+    return fn.startswith("_run_") and fn.endswith(".log")
 
 
 def build_registry(root: str, exts=None, exclude_paths=()) -> dict:
